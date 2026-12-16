@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{% block title %}NeuroDrive Review{% endblock %}</title>
+<script>
+(function () {
+  try {
+    document.documentElement.className = localStorage.getItem("neurodrive-review-view") === "details" ? "review-details" : "review-simple";
+  } catch (e) {
+    document.documentElement.className = "review-simple";
+  }
+})();
+</script>
+<link rel="stylesheet" href="{{ url_for('static', filename='review.css') }}">
+</head>
+<body>
+<nav class="topnav">
+  <a class="brand" href="/">Neuro<span>Drive</span> Review</a>
+  <nav>
+    <a href="/" class="{% if active_page == 'library' %}active{% endif %}">Session Library</a>
+    <a href="/compare" class="{% if active_page == 'compare' %}active{% endif %}">Compare</a>
+    <a href="/results" class="{% if active_page == 'results' %}active{% endif %}">Model Results</a>
+  </nav>
+  <span class="spacer"></span>
+  <button class="view-toggle" id="review-view-toggle" type="button" title="Switch between the simple and detailed review layout">Details</button>
+  <span class="local">LOCAL &middot; 127.0.0.1:8000</span>
+</nav>
+<main class="container {% block container_class %}{% endblock %}">
+{% block content %}{% endblock %}
+</main>
+<div id="toast-root"></div>
+<script src="{{ url_for('static', filename='review.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

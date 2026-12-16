@@ -1,0 +1,7 @@
+# Optional tools for the NeuroDrive driving-simulator study.
+# Install in the same environment as the main app:
+#   python -m pip install -r requirements-study.txt
+#
+# pygame is only needed for tools/g29_logger.py (fallback G29 input logging).
+# pylsl, numpy, scipy, Flask, and Flask-SocketIO are already in requirements.txt.
+pygame>=2.6.0,<3

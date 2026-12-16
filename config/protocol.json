@@ -1,0 +1,180 @@
+{
+  "version": 1,
+  "enabled": true,
+  "stabilization_seconds": 10,
+  "announcement_seconds": 5,
+  "total_stages": 13,
+  "video_muted": true,
+  "tts": {
+    "enabled": true,
+    "rate": 0,
+    "volume": 100,
+    "voice": ""
+  },
+  "stages": [
+    {
+      "id": "CONNECTED_BUFFER",
+      "stage_index": 0,
+      "segment_label": "CONNECTED_BUFFER",
+      "kind": "buffer",
+      "duration_s": 10,
+      "prompt": "STABILIZING EEG SIGNAL\nPlease sit still",
+      "tts": "Signal stabilizing. Please sit still.",
+      "media": null
+    },
+    {
+      "id": "EYE_CLOSED_PRE",
+      "stage_index": 1,
+      "segment_label": "EYE_CLOSED_PRE",
+      "kind": "baseline",
+      "duration_s": 120,
+      "prompt": "EYE CLOSED",
+      "tts": "Eye closed.",
+      "media": null
+    },
+    {
+      "id": "EYE_OPEN_PRE",
+      "stage_index": 2,
+      "segment_label": "EYE_OPEN_PRE",
+      "kind": "baseline",
+      "duration_s": 120,
+      "prompt": "EYE OPEN",
+      "tts": "Eye open.",
+      "media": null
+    },
+    {
+      "id": "HAPPY",
+      "stage_index": 3,
+      "segment_label": "HAPPY",
+      "kind": "emotion",
+      "duration_s": 60,
+      "prompt": "HAPPY",
+      "tts": "Happy.",
+      "media": {
+        "type": "video",
+        "src": "/static/protocol/videos/happy.webm",
+        "poster": "/static/protocol/images/happy.jpg",
+        "image": "/static/protocol/images/happy.jpg"
+      }
+    },
+    {
+      "id": "CALM",
+      "stage_index": 4,
+      "segment_label": "CALM",
+      "kind": "emotion",
+      "duration_s": 60,
+      "prompt": "CALM",
+      "tts": "Calm.",
+      "media": {
+        "type": "video",
+        "src": "/static/protocol/videos/calm.webm",
+        "poster": "/static/protocol/images/calm.jpg",
+        "image": "/static/protocol/images/calm.jpg"
+      }
+    },
+    {
+      "id": "SAD",
+      "stage_index": 5,
+      "segment_label": "SAD",
+      "kind": "emotion",
+      "duration_s": 60,
+      "prompt": "SAD",
+      "tts": "Sad.",
+      "media": {
+        "type": "video",
+        "src": "/static/protocol/videos/sad.webm",
+        "poster": "/static/protocol/images/sad.jpg",
+        "image": "/static/protocol/images/sad.jpg"
+      }
+    },
+    {
+      "id": "FEAR",
+      "stage_index": 6,
+      "segment_label": "FEAR",
+      "kind": "emotion",
+      "duration_s": 60,
+      "prompt": "FEAR",
+      "tts": "Fear.",
+      "media": {
+        "type": "video",
+        "src": "/static/protocol/videos/fear.webm",
+        "poster": "/static/protocol/images/fear.jpg",
+        "image": "/static/protocol/images/fear.jpg"
+      }
+    },
+    {
+      "id": "SIMULATOR_SETUP_1",
+      "stage_index": 7,
+      "segment_label": "SIMULATOR_SETUP_PAUSE",
+      "kind": "setup",
+      "duration_s": null,
+      "prompt": "MANUAL SETUP: Configure Scenario 1 (High Traffic Jam + Heavy Rain) and click 'Start Scenario 1' when ready.",
+      "tts": "Manual setup. Configure Scenario 1: High Traffic Jam and Heavy Rain. Click Start Scenario 1 when ready.",
+      "button_label": "Start Scenario 1",
+      "media": null
+    },
+    {
+      "id": "DRIVING_HIGH_TRAFFIC_RAIN",
+      "stage_index": 8,
+      "segment_label": "DRIVING_HIGH_TRAFFIC_RAIN",
+      "kind": "driving",
+      "duration_s": 360,
+      "prompt": "DRIVING SIMULATOR — High Traffic Jam + Heavy Rain",
+      "tts": "Driving simulator. High Traffic Jam and Heavy Rain.",
+      "study_condition": "STRESS",
+      "media": null
+    },
+    {
+      "id": "SIMULATOR_SETUP_2",
+      "stage_index": 9,
+      "segment_label": "SIMULATOR_SETUP_PAUSE",
+      "kind": "setup",
+      "duration_s": null,
+      "prompt": "MANUAL SETUP: Configure Scenario 2 (Low Traffic + No Rain) and click 'Start Scenario 2' when ready.",
+      "tts": "Manual setup. Configure Scenario 2: Low Traffic and No Rain. Click Start Scenario 2 when ready.",
+      "button_label": "Start Scenario 2",
+      "media": null
+    },
+    {
+      "id": "DRIVING_LOW_TRAFFIC_CLEAR",
+      "stage_index": 10,
+      "segment_label": "DRIVING_LOW_TRAFFIC_CLEAR",
+      "kind": "driving",
+      "duration_s": 360,
+      "prompt": "DRIVING SIMULATOR — Low Traffic + No Rain",
+      "tts": "Driving simulator. Low Traffic and No Rain.",
+      "study_condition": "CALM",
+      "media": null
+    },
+    {
+      "id": "EYE_CLOSED_POST",
+      "stage_index": 11,
+      "segment_label": "EYE_CLOSED_POST",
+      "kind": "baseline",
+      "duration_s": 120,
+      "prompt": "EYE CLOSED",
+      "tts": "Eye closed.",
+      "media": null
+    },
+    {
+      "id": "EYE_OPEN_POST",
+      "stage_index": 12,
+      "segment_label": "EYE_OPEN_POST",
+      "kind": "baseline",
+      "duration_s": 120,
+      "prompt": "EYE OPEN",
+      "tts": "Eye open.",
+      "media": null
+    },
+    {
+      "id": "COMPLETED",
+      "stage_index": 13,
+      "segment_label": "",
+      "kind": "completion",
+      "duration_s": null,
+      "prompt": "THANK YOU",
+      "tts": "Thank you. Recording complete.",
+      "media": null
+    }
+  ]
+}

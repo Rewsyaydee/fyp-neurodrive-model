@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import sysconfig
+from datetime import datetime
 from pathlib import Path
 
 
@@ -26,11 +27,15 @@ def find_openmuse():
     if override and Path(override).is_file():
         return override
 
+    executable_name = "OpenMuse.exe" if os.name == "nt" else "OpenMuse"
+    local = Path(sys.executable).parent / executable_name
+    if local.is_file():
+        return str(local)
+
     executable = shutil.which("OpenMuse")
     if executable:
         return executable
 
-    executable_name = "OpenMuse.exe" if os.name == "nt" else "OpenMuse"
     candidates = []
 
     try:
@@ -73,27 +78,51 @@ def print_menu():
     print()
     print("1) Connect Muse 2 / legacy Muse (muselsl)")
     print("   - Recommended for Muse-2474")
-    print("   - Starts muselsl automatically in this terminal")
-    print("   - Dashboard opens after the stream is detected")
+    print("   - Starts the dashboard and the City Car Driving 2.0 HUD")
     print()
     print("2) Connect Muse S Athena (OpenMuse)")
     print("   - Athena only; use option 1 for Muse 2")
-    print("   - Starts OpenMuse automatically in this terminal")
+    print("   - Starts the dashboard and the City Car Driving 2.0 HUD")
     print()
     print("3) Run without headband (Demo mode)")
-    print("   - Uses simulated data for demonstration")
-    print("   - Dashboard starts immediately")
+    print("   - Uses simulated EEG for dashboard testing; no game HUD")
     print()
-    print("4) Exit")
+    print("4) Review recorded sessions (no headset needed)")
+    print("   - Opens the Session Library: timeline, labels, questionnaires, model results")
+    print()
+    print("5) Exit")
+    print()
+
+
+def prompt_session_id() -> str:
+    default = f"SESSION_{datetime.now():%Y%m%d_%H%M%S}"
+    print("Session ID for this recording")
+    print("  Use a pseudonymous ID such as P01_S01.")
+    print(f"  Press Enter to use: {default}")
+    try:
+        value = input("Session ID: ").strip()
+    except EOFError:
+        value = ""
+    return value or default
+
+
+def print_flow() -> None:
+    print()
+    print("Next:")
+    print("  1. Turn on the Muse and press Enter when prompted.")
+    print("  2. Wait for 'EEG connected' and 'Recording session' below.")
+    print("  3. The dashboard and HUD start automatically.")
+    print("  4. Launch City Car Driving 2.0 in Borderless Windowed mode.")
+    print("  5. Finish with 'Stop NeuroDrive' in the dashboard.")
     print()
 
 
 def get_choice():
     while True:
-        choice = input("Enter your choice (1-4): ").strip()
-        if choice in ["1", "2", "3", "4"]:
+        choice = input("Enter your choice (1-5): ").strip()
+        if choice in ["1", "2", "3", "4", "5"]:
             return choice
-        print("Invalid choice. Please enter 1, 2, 3, or 4")
+        print("Invalid choice. Please enter 1, 2, 3, 4, or 5")
 
 
 def run_with_muselsl():
@@ -122,6 +151,7 @@ def run_with_muselsl():
     print("  - Turned on")
     print("  - Not paired in Windows Bluetooth settings")
     print("  - Not connected to OpenMuse or another app")
+    print("The dashboard, HUD, and G29 bridge start after the Muse stream is detected.")
     print()
     input("Press Enter to continue...")
     print()
@@ -145,7 +175,8 @@ def run_with_openmuse():
 
     print(f"Using OpenMuse: {openmuse_cmd}")
     print("OpenMuse only supports Muse S Athena. For Muse 2, use option 1 (muselsl).")
-    print("This will start OpenMuse, wait for the Athena stream, then start the dashboard.")
+    print("This starts the dashboard, HUD, and G29 bridge, then keeps OpenMuse running in the background.")
+    print("Do not start OpenMuse separately; the launcher starts it for you.")
     print("Make sure your headband is:")
     print("  - Turned on")
     print("  - Not paired in Windows Bluetooth settings")
@@ -173,11 +204,30 @@ def run_simulation():
     return subprocess.call([sys.executable, str(ROOT / "withouttheadband.py")], cwd=ROOT)
 
 
+def run_review():
+    print("\n" + "=" * 60)
+    print("REVIEW RECORDED SESSIONS")
+    print("=" * 60)
+    print()
+    print("Opening the Session Library (no Muse, OpenMuse, or game needed).")
+    print("URL: http://127.0.0.1:8000")
+    print("Press Ctrl+C in this window to stop the review dashboard.")
+    print()
+    return subprocess.call([sys.executable, str(ROOT / "tools" / "review_app.py")], cwd=ROOT)
+
+
 def main():
+    if "--review" in sys.argv[1:]:
+        return run_review()
+
     print_header()
     print_menu()
 
     choice = get_choice()
+
+    if choice in ("1", "2"):
+        os.environ["NEURODRIVE_SESSION_ID"] = prompt_session_id()
+        print_flow()
 
     if choice == "1":
         return run_with_muselsl()
@@ -185,6 +235,8 @@ def main():
         return run_with_openmuse()
     if choice == "3":
         return run_simulation()
+    if choice == "4":
+        return run_review()
 
     print("\nGoodbye!")
     return 0

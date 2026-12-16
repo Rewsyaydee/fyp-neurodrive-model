@@ -1,0 +1,42 @@
+{
+  "url": "http://127.0.0.1:5000/hud",
+  "api_url": "http://127.0.0.1:5000",
+  "stage_overlay": {
+    "enabled": true,
+    "url": "http://127.0.0.1:5000/stage-overlay"
+  },
+  "protocol_controls": {
+    "enabled": true,
+    "margin": 16
+  },
+  "mode": "participant",
+  "opacity": 0.94,
+  "screen_index": 0,
+  "modes": {
+    "participant": {
+      "width": 380,
+      "height": 210,
+      "anchor": "bottom-left",
+      "margin": 24
+    },
+    "researcher": {
+      "width": 440,
+      "height": 700,
+      "anchor": "top-right",
+      "margin": 24
+    }
+  },
+  "segment_condition": "CALM",
+  "marker_name": "HUD_EVENT",
+  "marker_label": "overlay hotkey",
+  "hotkeys": {
+    "participant": "ctrl+alt+1",
+    "researcher": "ctrl+alt+2",
+    "hidden": "ctrl+alt+3",
+    "segment_calm": "ctrl+alt+c",
+    "segment_stress": "ctrl+alt+x",
+    "segment_baseline": "ctrl+alt+b",
+    "segment": "ctrl+alt+s",
+    "marker": "ctrl+alt+m"
+  }
+}

@@ -253,7 +253,7 @@ simulation_manager = None
 @app.route('/')
 def index():
     """Serve the main dashboard HTML file"""
-    return render_template('fypdashboard.html')
+    return render_template('fypdashboard_legacy.html')
 
 
 @app.route('/api/status')

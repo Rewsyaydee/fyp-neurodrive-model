@@ -31,9 +31,11 @@ if not exist "%VENV_PY%" goto :setup
 if errorlevel 1 goto :rebuild_venv
 "%VENV_PY%" -c "import sys; raise SystemExit(0 if sys.version_info >= (3,12) else 1)" >nul 2>&1
 if errorlevel 1 goto :rebuild_venv
-"%VENV_PY%" -c "import pylsl, flask, flask_socketio, OpenMuse" >nul 2>&1
+"%VENV_PY%" -c "import pylsl, flask, flask_socketio, OpenMuse, numpy, scipy" >nul 2>&1
 if errorlevel 1 goto :install_deps
 if not exist "%VENV_OPENMUSE%" goto :install_deps
+"%VENV_PY%" -c "import PySide6, pygame" >nul 2>&1
+if errorlevel 1 goto :install_overlay
 goto :run_app
 
 :rebuild_venv
@@ -171,12 +173,30 @@ echo Installing OpenMuse from GitHub...
 if errorlevel 1 goto :openmuse_failed
 if not exist "%VENV_OPENMUSE%" goto :openmuse_failed
 
-"%VENV_PY%" -c "import pylsl, flask, flask_socketio, OpenMuse" >nul 2>&1
+"%VENV_PY%" -c "import pylsl, flask, flask_socketio, OpenMuse, numpy, scipy" >nul 2>&1
 if errorlevel 1 goto :deps_failed
+"%VENV_PY%" -c "import PySide6, pygame" >nul 2>&1
+if errorlevel 1 goto :install_overlay
 
 > "%VENV%\.deps-ok" echo installed %DATE% %TIME%
 echo.
 echo Setup complete.
+echo.
+goto :run_app
+
+:install_overlay
+echo Installing HUD dependencies (PySide6, pygame). This can take a few minutes...
+"%VENV_PY%" -m pip install -r "%ROOT%requirements-overlay.txt" --retries 5 --timeout 60 --prefer-binary --no-input
+if not errorlevel 1 goto :overlay_installed
+echo.
+echo Warning: HUD dependencies could not be installed.
+echo The dashboard will still run without the overlay. Install them later with:
+echo   "%VENV_PY%" -m pip install -r "%ROOT%requirements-overlay.txt"
+echo.
+goto :run_app
+
+:overlay_installed
+echo HUD dependencies installed.
 echo.
 
 :run_app

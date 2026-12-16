@@ -1,0 +1,346 @@
+{% extends "review_base.html" %}
+{% block title %}Session Library · NeuroDrive Review{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Session Library</h1>
+    <div class="sub">Every recorded session in one place: completeness, signal quality, labels and what needs attention. Raw recordings are never modified; labels live in <code>data/labels/</code>.</div>
+  </div>
+  <div class="actions">
+    <button class="btn simple-only" id="pipeline-open-btn" type="button">Study pipeline</button>
+    <button class="btn ghost" id="refresh-btn" type="button">Refresh</button>
+  </div>
+</div>
+
+<div class="grid stats" id="stats-grid"></div>
+
+<div class="card pipeline-panel" id="pipeline-panel">
+  <div class="pipeline-head">
+    <h2>Study pipeline</h2>
+    <button class="btn small ghost pipeline-close simple-only" type="button" aria-label="Close study pipeline">&times; Close</button>
+  </div>
+  <div class="card-sub">1) Label sessions and complete questionnaires &middot; 2) Export the frozen dataset &middot; 3) Run the pre-registered LOSO analysis. The permutation test can take a while for the full 1,000 permutations.</div>
+  <div class="actions" style="display:flex; gap:8px; flex-wrap:wrap;">
+    <button class="btn" data-job="export" type="button">Export training dataset</button>
+    <button class="btn primary" data-job="train" type="button">Run study analysis</button>
+    <a class="btn ghost" href="/results">Open Model Results &rarr;</a>
+  </div>
+  <div class="job-status"></div>
+  <pre class="job-log hidden"></pre>
+</div>
+<div class="drawer-backdrop" id="pipeline-backdrop"></div>
+
+<div class="card hidden" id="attention-card">
+  <h2>Needs attention</h2>
+  <div class="card-sub">Sessions that are not Ready yet. Open one to review quality, add segments or complete questionnaires.</div>
+  <div id="attention-list"></div>
+</div>
+
+<div class="card" id="sessions-card">
+  <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:end; justify-content:space-between; margin-bottom:12px;">
+    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:end;">
+      <label class="field"><span>Search</span><input type="search" id="filter-search" placeholder="alias or tag..." style="width:190px;"></label>
+      <label class="field"><span>Status</span>
+        <select id="filter-status">
+          <option value="">All statuses</option>
+          <option value="ready">Ready</option>
+          <option value="needs_labels">Needs labels</option>
+          <option value="needs_review">Needs review</option>
+          <option value="incomplete">Incomplete / test</option>
+          <option value="empty">Empty</option>
+          <option value="excluded">Excluded</option>
+        </select>
+      </label>
+      <label class="field"><span>Tag</span><select id="filter-tag"><option value="">All tags</option></select></label>
+    </div>
+    <div class="dim small" id="library-count"></div>
+  </div>
+  <div class="table-wrap" id="sessions-table"></div>
+  <div class="session-cards" id="sessions-grid"></div>
+  <div class="pagination simple-only" id="pagination"></div>
+</div>
+
+<details class="details" id="legacy-box">
+  <summary>Legacy demo/test data (not used for the study)</summary>
+  <div class="muted small" id="legacy-text">Loading&hellip;</div>
+</details>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  let manifest = null;
+  let taxonomy = { conditions: [], tags: [], feelings: [] };
+  let filterStatus = "";
+  let page = 1;
+  const PAGE_SIZE = 8;
+
+  function conditionLabel(id) {
+    const item = (taxonomy.conditions || []).find((c) => c.id === id);
+    return item ? item.label : id;
+  }
+  function tagLabel(id) {
+    const item = (taxonomy.tags || []).find((t) => t.id === id);
+    return item ? item.label : id;
+  }
+
+  async function loadTaxonomy() {
+    try {
+      const data = await ND.api("/api/taxonomy");
+      taxonomy = data.taxonomy || taxonomy;
+    } catch (error) { /* keep defaults */ }
+  }
+
+  function renderStats() {
+    const counts = manifest.counts || {};
+    const items = [
+      { key: "ready", label: "Ready", cls: "ok" },
+      { key: "needs_labels", label: "Needs labels", cls: "info" },
+      { key: "needs_review", label: "Needs review", cls: "warn" },
+      { key: "incomplete", label: "Incomplete / test", cls: "violet" },
+      { key: "empty", label: "Empty", cls: "bad" },
+      { key: "excluded", label: "Excluded", cls: "muted" }
+    ];
+    $("stats-grid").innerHTML = items.map((item) => {
+      return '<button type="button" class="stat" data-status="' + item.key + '" style="text-align:left; cursor:pointer;">' +
+        '<div class="stat-label">' + item.label + '</div>' +
+        '<div class="stat-value">' + (counts[item.key] || 0) + '</div>' +
+        '<div class="stat-note">' + (item.key === "ready" ? "eligible for export" : "click to filter") + '</div></button>';
+    }).join("");
+    $("stats-grid").querySelectorAll("[data-status]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        filterStatus = filterStatus === btn.dataset.status ? "" : btn.dataset.status;
+        $("filter-status").value = filterStatus;
+        page = 1;
+        renderSessions();
+      });
+    });
+  }
+
+  function sessionFlagsHtml(session) {
+    const flags = session.flags || [];
+    if (!flags.length) return '<span class="dim small">none</span>';
+    const shown = flags.slice(0, 2).map((flag) => '<span class="flag ' + ND.escapeHtml(flag.severity || "") + '">' + ND.escapeHtml(flag.label) + '</span>').join("");
+    const more = flags.length > 2 ? '<span class="flag">+' + (flags.length - 2) + '</span>' : "";
+    return '<div class="flags">' + shown + more + '</div>';
+  }
+
+  function availabilityChips(session) {
+    const a = session.availability || {};
+    const chips = [
+      ["EEG", a.eeg_raw], ["G29", a.telemetry], ["Events", a.game_events]
+    ];
+    return '<div class="chip-row">' + chips.map((item) =>
+      '<span class="chip ' + (item[1] ? "ok" : "bad") + '">' + item[0] + (item[1] ? "" : " &times;") + '</span>'
+    ).join("") + '</div>';
+  }
+
+  function conditionsHtml(session) {
+    const conds = session.conditions || {};
+    const keys = Object.keys(conds).filter((key) => conds[key] > 0);
+    if (!keys.length) return '<span class="dim small">no segments</span>';
+    return '<div class="chip-row">' + keys.map((key) => {
+      const item = (taxonomy.conditions || []).find((c) => c.id === key);
+      const color = item ? item.color : "#94a3b8";
+      return '<span class="chip" style="border-color:' + ND.escapeHtml(color) + '55; color:' + ND.escapeHtml(color) + ';">' + ND.escapeHtml(item ? item.short || key : key) + ' ' + ND.fmtMMSS(conds[key]) + '</span>';
+    }).join("") + '</div>';
+  }
+
+  function tagsHtml(session) {
+    const tags = session.tags || [];
+    if (!tags.length) return '<span class="dim small">&mdash;</span>';
+    return '<div class="chip-row">' + tags.map((tag) => '<span class="chip tag">' + ND.escapeHtml(tagLabel(tag)) + '</span>').join("") + '</div>';
+  }
+
+  function renderAttention(sessions) {
+    const order = { incomplete: 0, needs_labels: 1, needs_review: 2, empty: 3 };
+    const queue = sessions.filter((s) => ["incomplete", "needs_labels", "needs_review", "empty"].includes(s.status))
+      .sort((a, b) => (order[a.status] - order[b.status]) || String(b.started_at).localeCompare(String(a.started_at)));
+    if (!queue.length) {
+      $("attention-card").classList.add("hidden");
+      return;
+    }
+    $("attention-card").classList.remove("hidden");
+    $("attention-list").innerHTML = queue.map((session) => {
+      const action = session.status === "needs_labels" ? "Label session" : "Review session";
+      return '<div style="display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; padding:10px 0; border-bottom:1px solid rgba(255,255,255,0.06);">' +
+        '<div style="min-width:220px;">' +
+          '<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;"><b>' + ND.escapeHtml(session.alias) + '</b>' + ND.statusPill(session.status, session.status_label) + '</div>' +
+          '<div class="flags" style="margin-top:6px;">' + (session.flags || []).slice(0, 4).map((flag) => '<span class="flag ' + ND.escapeHtml(flag.severity || "") + '">' + ND.escapeHtml(flag.label) + '</span>').join("") + '</div>' +
+        '</div>' +
+        '<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">' +
+          '<span class="dim small">' + ND.escapeHtml(ND.fmtDate(session.started_at)) + '</span>' +
+          '<a class="btn small primary" href="/session/' + encodeURIComponent(session.id) + '">' + action + '</a>' +
+        '</div>' +
+      '</div>';
+    }).join("");
+  }
+
+  function attentionRank(session) {
+    const order = { needs_labels: 0, needs_review: 1, incomplete: 2, empty: 3, ready: 4, excluded: 5 };
+    return Object.prototype.hasOwnProperty.call(order, session.status) ? order[session.status] : 6;
+  }
+
+  function cardFlagsHtml(session) {
+    const flags = session.flags || [];
+    if (!flags.length) return '<span class="dim small">no flags</span>';
+    const first = flags[0];
+    const more = flags.length > 1 ? '<span class="flag">+' + (flags.length - 1) + '</span>' : "";
+    return '<div class="flags"><span class="flag ' + ND.escapeHtml(first.severity || "") + '">' + ND.escapeHtml(first.label) + '</span>' + more + '</div>';
+  }
+
+  function renderCard(session) {
+    const quality = session.quality || {};
+    const goodPct = Number(quality.good_pct);
+    const qualityText = Number.isFinite(goodPct) ? goodPct.toFixed(0) + "%" : "&mdash;";
+    const meanText = (quality.mean === null || quality.mean === undefined) ? "&mdash;" : Number(quality.mean).toFixed(0);
+    const actionLabel = session.status === "needs_labels" ? "Label session" : "Review";
+    return '<a class="session-card status-' + ND.escapeHtml(session.status) + '" href="/session/' + encodeURIComponent(session.id) + '">' +
+      '<div class="sc-head">' +
+        '<span class="sc-alias">' + ND.escapeHtml(session.alias) + '</span>' +
+        ND.statusPill(session.status, session.status_label) +
+      '</div>' +
+      '<div class="sc-meta">' + ND.escapeHtml(ND.fmtDate(session.started_at)) + ' &middot; <span class="mono">' + ND.fmtMMSS(session.duration_s) + '</span></div>' +
+      '<div class="sc-quality">' + ND.qualityBar(goodPct) + '<b>' + qualityText + '</b><span class="dim">good &ge;70 &middot; mean ' + meanText + '</span></div>' +
+      '<div class="sc-line"><span class="sc-k">Conditions</span>' + conditionsHtml(session) + '</div>' +
+      '<div class="sc-line"><span class="sc-k">Tags</span>' + tagsHtml(session) + '</div>' +
+      '<div class="sc-foot">' +
+        '<div class="sc-files">' + availabilityChips(session) + '</div>' +
+        '<div class="sc-flags">' + cardFlagsHtml(session) + '</div>' +
+      '</div>' +
+      '<div class="sc-action"><span class="btn small primary">' + actionLabel + ' &rarr;</span></div>' +
+    '</a>';
+  }
+
+  function renderPagination(totalItems) {
+    const totalPages = Math.max(1, Math.ceil(totalItems / PAGE_SIZE));
+    if (page > totalPages) page = totalPages;
+    const el = $("pagination");
+    if (totalPages <= 1) {
+      el.innerHTML = '<span class="dim small">' + totalItems + ' session(s)</span>';
+      return;
+    }
+    el.innerHTML =
+      '<button type="button" class="btn small ghost" id="page-prev"' + (page <= 1 ? ' disabled' : '') + '>&larr; Previous</button>' +
+      '<span class="page-info">Page <b>' + page + '</b> of ' + totalPages + '</span>' +
+      '<button type="button" class="btn small ghost" id="page-next"' + (page >= totalPages ? ' disabled' : '') + '>Next &rarr;</button>';
+    const prev = $("page-prev");
+    const next = $("page-next");
+    if (prev) prev.addEventListener("click", function () { if (page > 1) { page -= 1; renderSessions(); } });
+    if (next) next.addEventListener("click", function () { if (page < totalPages) { page += 1; renderSessions(); } });
+  }
+
+  function renderSessions() {
+    if (!manifest) return;
+    const sessions = manifest.sessions || [];
+    const search = ($("filter-search").value || "").trim().toLowerCase();
+    const tagFilter = $("filter-tag").value;
+    const filtered = sessions.filter((session) => {
+      if (filterStatus && session.status !== filterStatus) return false;
+      if (tagFilter && !(session.tags || []).includes(tagFilter)) return false;
+      if (search) {
+        const haystack = [session.alias, session.status, session.condition_order, ...(session.tags || []), ...(session.session_tags || [])].join(" ").toLowerCase();
+        if (haystack.indexOf(search) < 0) return false;
+      }
+      return true;
+    });
+    $("library-count").textContent = filtered.length + " of " + sessions.length + " session(s)";
+    if (!filtered.length) {
+      const empty = '<div class="empty-state">No sessions match the current filters.</div>';
+      $("sessions-table").innerHTML = empty;
+      $("sessions-grid").innerHTML = empty;
+      $("pagination").innerHTML = "";
+      return;
+    }
+    const rows = filtered.map((session) => {
+      const quality = session.quality || {};
+      const goodPct = Number(quality.good_pct);
+      const qualityText = Number.isFinite(goodPct) ? goodPct.toFixed(0) + "%" : "&mdash;";
+      const meanText = (quality.mean === null || quality.mean === undefined) ? "&mdash;" : Number(quality.mean).toFixed(0);
+      const actionLabel = session.status === "needs_labels" ? "Label" : "Review";
+      return '<tr>' +
+        '<td><a href="/session/' + encodeURIComponent(session.id) + '" style="font-weight:650; font-size:13px;">' + ND.escapeHtml(session.alias) + '</a>' +
+          '<div class="dim tiny">' + ND.escapeHtml(ND.fmtDate(session.started_at)) + '</div></td>' +
+        '<td>' + ND.statusPill(session.status, session.status_label) + '</td>' +
+        '<td class="num mono">' + ND.fmtMMSS(session.duration_s) + '</td>' +
+        '<td><div style="display:flex; align-items:center; gap:6px;">' + ND.qualityBar(goodPct) + '<span class="mono small">' + qualityText + '</span></div><div class="dim tiny">mean ' + meanText + '</div></td>' +
+        '<td>' + conditionsHtml(session) + '</td>' +
+        '<td>' + tagsHtml(session) + '</td>' +
+        '<td>' + availabilityChips(session) + '</td>' +
+        '<td>' + sessionFlagsHtml(session) + '</td>' +
+        '<td class="right"><a class="btn small" href="/session/' + encodeURIComponent(session.id) + '">' + actionLabel + '</a></td>' +
+      '</tr>';
+    }).join("");
+    $("sessions-table").innerHTML =
+      '<table class="table"><thead><tr>' +
+      '<th>Session</th><th>Status</th><th class="num">Duration</th><th>Quality</th><th>Conditions</th><th>Tags</th><th>Files</th><th>Flags</th><th></th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table>';
+
+    const ordered = filtered.slice().sort((a, b) => {
+      const rank = attentionRank(a) - attentionRank(b);
+      return rank || String(b.started_at || "").localeCompare(String(a.started_at || ""));
+    });
+    const totalPages = Math.max(1, Math.ceil(ordered.length / PAGE_SIZE));
+    if (page > totalPages) page = totalPages;
+    if (page < 1) page = 1;
+    const start = (page - 1) * PAGE_SIZE;
+    $("sessions-grid").innerHTML = ordered.slice(start, start + PAGE_SIZE).map(renderCard).join("");
+    renderPagination(ordered.length);
+  }
+
+  function renderTagFilter() {
+    const tags = new Set();
+    (manifest.sessions || []).forEach((session) => (session.tags || []).forEach((tag) => tags.add(tag)));
+    const select = $("filter-tag");
+    const current = select.value;
+    select.innerHTML = '<option value="">All tags</option>' + Array.from(tags).sort().map((tag) =>
+      '<option value="' + ND.escapeHtml(tag) + '">' + ND.escapeHtml(tagLabel(tag)) + '</option>'
+    ).join("");
+    if (Array.from(tags).includes(current)) select.value = current;
+  }
+
+  function renderLegacy(legacy) {
+    if (!legacy) return;
+    $("legacy-text").innerHTML =
+      'Found <b>' + (legacy.legacy_csv_files || 0) + '</b> legacy CSV files and <b>' + (legacy.legacy_db_sessions || 0) + '</b> records in <code>data/sessions.db</code>. ' +
+      ND.escapeHtml(legacy.note || "");
+  }
+
+  async function loadSessions() {
+    try {
+      const data = await ND.api("/api/sessions");
+      manifest = data.manifest;
+      renderStats();
+      renderTagFilter();
+      renderAttention(manifest.sessions || []);
+      renderSessions();
+      renderLegacy(data.legacy);
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  }
+
+  $("filter-search").addEventListener("input", function () { page = 1; renderSessions(); });
+  $("filter-status").addEventListener("change", function () { filterStatus = this.value; page = 1; renderSessions(); });
+  $("filter-tag").addEventListener("change", function () { page = 1; renderSessions(); });
+  $("refresh-btn").addEventListener("click", function () { loadSessions(); toast("Refreshed"); });
+
+  (async function boot() {
+    await loadTaxonomy();
+    await loadSessions();
+    const panel = $("pipeline-panel");
+    panel.querySelector(".job-log").classList.remove("hidden");
+    ND.wirePipeline(panel, {
+      onFinish: function (kind) {
+        loadSessions();
+        if (kind === "train") {
+          ND.toast("Results are ready — opening Model Results", "ok");
+        }
+      }
+    });
+  })();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,336 @@
+{% extends "review_base.html" %}
+{% block title %}Model Results · NeuroDrive Review{% endblock %}
+{% block content %}
+<div class="page-head results-head">
+  <div>
+    <h1>Model Results</h1>
+    <div class="sub">Pre-registered calm-vs-stress analysis: manipulation check, LOSO logistic regression, confidence interval, permutation test, and secondary analyses. Outputs are read from <code>artifacts/models/study_v1/</code>.</div>
+  </div>
+  <div class="actions">
+    <button class="btn simple-only" id="pipeline-open-btn" type="button">Study pipeline</button>
+    <button class="btn ghost" id="refresh-results" type="button">Refresh</button>
+  </div>
+</div>
+
+<div class="card pipeline-panel" id="pipeline-panel">
+  <div class="pipeline-head">
+    <h2>Study pipeline</h2>
+    <button class="btn small ghost pipeline-close simple-only" type="button" aria-label="Close study pipeline">&times; Close</button>
+  </div>
+  <div class="card-sub">Export uses only Ready sessions and writes <code>data/processed/study_v1/</code>. The analysis then runs the full pre-registered pipeline (1,000 permutations can take a while; keep this tab open).</div>
+  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+    <button class="btn" data-job="export" type="button">1. Export training dataset</button>
+    <button class="btn primary" data-job="train" type="button">2. Run study analysis</button>
+  </div>
+  <div class="job-status"></div>
+  <pre class="job-log hidden"></pre>
+</div>
+<div class="drawer-backdrop" id="pipeline-backdrop"></div>
+
+<div id="results-root" class="results-root"><div class="empty-state">Loading results…</div></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  let activeResultTab = "primary";
+
+  function esc(v) { return ND.escapeHtml(v); }
+  function num(v, digits) {
+    if (v === null || v === undefined || v === "") return "—";
+    const n = Number(v);
+    if (!Number.isFinite(n)) return "—";
+    return digits === undefined ? String(n) : n.toFixed(digits);
+  }
+  function signed(v, digits) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return "—";
+    return (n >= 0 ? "+" : "") + n.toFixed(digits === undefined ? 2 : digits);
+  }
+  function pval(v) {
+    if (v === null || v === undefined || v === "") return "—";
+    const n = Number(v);
+    if (!Number.isFinite(n)) return "—";
+    return n < 0.001 ? "&lt; .001" : n.toFixed(3);
+  }
+  function metricCard(label, value, note) {
+    return '<div class="metric"><div class="metric-label">' + esc(label) + '</div><div class="metric-value">' + value + '</div><div class="metric-note">' + esc(note || "") + '</div></div>';
+  }
+  function heroCard(label, value, note) {
+    return '<div class="hero-tile"><div class="hero-label">' + esc(label) + '</div><div class="hero-value">' + value + '</div><div class="hero-note">' + esc(note || "") + '</div></div>';
+  }
+  function table(headers, rows, options) {
+    const opts = options || {};
+    if (!rows || !rows.length) return '<div class="muted small">No rows.</div>';
+    const head = headers.map((h) => '<th' + (h && h.num ? ' class="num"' : '') + '>' + esc(h.label || h) + '</th>').join("");
+    const body = rows.map((row) => "<tr>" + row.map((cell, index) => {
+      const isNum = headers[index] && headers[index].num;
+      return "<td" + (isNum ? ' class="num"' : '') + ">" + cell + "</td>";
+    }).join("") + "</tr>").join("");
+    return '<div class="table-wrap"><table class="table"><thead><tr>' + head + "</tr></thead><tbody>" + body + "</tbody></table></div>";
+  }
+  function imageCard(name, title, images) {
+    if (!images.includes(name)) return "";
+    return '<div class="card"><h2>' + esc(title) + '</h2><img class="figure-img" src="/model-asset/' + encodeURIComponent(name) + '?t=' + Date.now() + '" alt="' + esc(title) + '"></div>';
+  }
+  function metricCards(m) {
+    return '<div class="metric-grid">' +
+      metricCard("Balanced accuracy", num(m.balanced_accuracy, 3), "primary endpoint") +
+      metricCard("Macro F1", num(m.f1_macro, 3), "unweighted mean") +
+      metricCard("AUROC", num(m.auroc, 3), "threshold-free") +
+      metricCard("Sensitivity", num(m.sensitivity, 3), "stress recall") +
+      metricCard("Specificity", num(m.specificity, 3), "calm recall") +
+      metricCard("Brier", num(m.brier, 3), "calibration (lower better)") +
+      '</div>';
+  }
+  function manipulationSection(manip, images) {
+    if (!manip || !manip.primary) return "";
+    const interp = manip.interpretation || {};
+    const supported = interp.manipulation_supported;
+    const banner = '<div class="' + (supported ? "ok-box" : "notice-box") + '"><b>Manipulation check: </b>' + esc(interp.note || "") + '</div>';
+    const primaryRows = Object.values(manip.primary).map((m) => {
+      const effect = m.effect_size === null || m.effect_size === undefined ? "—" : signed(m.effect_size, 3) + " (" + (m.effect_size_type || "") + ")";
+      const direction = m.direction_ok === true ? '<span class="pill ok">expected</span>' : (m.direction_ok === false ? '<span class="pill bad">opposite</span>' : "—");
+      return [esc(m.label), String(m.n), num(m.calm_mean, 2) + " (" + num(m.calm_sd, 2) + ")", num(m.stress_mean, 2) + " (" + num(m.stress_sd, 2) + ")", signed(m.mean_difference, 2), esc(m.test || "—"), pval(m.p_value), pval(m.p_fdr), effect, direction];
+    });
+    const supportingRows = Object.values(manip.supporting || {}).map((m) => {
+      const effect = m.effect_size === null || m.effect_size === undefined ? "—" : signed(m.effect_size, 3) + " (" + (m.effect_size_type || "") + ")";
+      return [esc(m.label), String(m.n), num(m.calm_mean, 2) + " (" + num(m.calm_sd, 2) + ")", num(m.stress_mean, 2) + " (" + num(m.stress_sd, 2) + ")", signed(m.mean_difference, 2), pval(m.p_value), pval(m.p_fdr), effect];
+    });
+    return '<div class="card"><h2>Manipulation check (H1)</h2>' + banner +
+      '<div class="card-sub">Paired post-calm vs post-stress comparisons; BH-FDR within the primary family (STAI-6, SAM arousal, SAM valence).</div>' +
+      table(["Metric", "n", { label: "Calm mean (SD)", num: true }, { label: "Stress mean (SD)", num: true }, { label: "Difference", num: true }, "Test", { label: "p", num: true }, { label: "p (FDR)", num: true }, { label: "Effect size", num: true }, "Direction"], primaryRows) +
+      '<h3>Supporting measures</h3>' +
+      table(["Metric", "n", { label: "Calm mean (SD)", num: true }, { label: "Stress mean (SD)", num: true }, { label: "Difference", num: true }, { label: "p", num: true }, { label: "p (FDR)", num: true }, { label: "Effect size", num: true }], supportingRows) +
+      '</div>' + imageCard("fig_manipulation_check.png", "Self-report: calm vs stress", images);
+  }
+
+  function renderResults(data) {
+    const root = $("results-root");
+    if (!data.available) {
+      root.innerHTML = '<div class="empty-state">' + esc(data.message || "No results yet.") + '<br><span class="small">Use the Study pipeline: export the dataset, then run the study analysis.</span></div>';
+      return;
+    }
+    const metrics = data.metrics;
+    const images = data.images || [];
+    const ds = metrics.dataset || {};
+    const run = metrics.run || {};
+    const primary = metrics.primary || {};
+    const pm = primary.metrics || {};
+    const ci = primary.bootstrap_ci || {};
+    const perm = primary.permutation || {};
+
+    // Hero metrics (always visible in both views)
+    let hero = '<div class="result-hero">' +
+      heroCard("Balanced accuracy", num(pm.balanced_accuracy, 3), "95% CI " + ((ci.ci_low === null || ci.ci_low === undefined) ? "—" : num(ci.ci_low, 3) + " – " + num(ci.ci_high, 3))) +
+      heroCard("AUROC", num(pm.auroc, 3), "threshold-free") +
+      heroCard("Macro F1", num(pm.f1_macro, 3), "unweighted mean") +
+      heroCard("Permutation p", pval(perm.p_value), (perm.n_perm || 0) + " permutations") +
+      heroCard("Participants", String(ds.n_participants_primary || 0), "of " + (ds.n_participants_total || 0) + " recorded") +
+      heroCard("Primary epochs", String(ds.n_rows_primary || 0), "artifact-free CALM/STRESS") +
+      '</div>';
+
+    // Primary tab
+    let primaryHtml = '<div class="card"><h2>Primary model — 2-class calm vs stress (H2)</h2>' +
+      '<div class="card-sub">L2 logistic regression, balanced class weights, 29 pre-specified features, leave-one-subject-out CV, inner GroupKFold tuning of C. Threshold 0.50 fixed.</div>' +
+      metricCards(pm) +
+      '<div class="metric-grid" style="margin-top:10px;">' +
+      metricCard("95% CI (cluster bootstrap)", (ci.ci_low === null || ci.ci_low === undefined) ? "—" : num(ci.ci_low, 3) + " – " + num(ci.ci_high, 3), "participants resampled") +
+      metricCard("Permutation p", pval(perm.p_value), (perm.n_perm || 0) + " permutations" + (perm.note ? " · " + perm.note : "")) +
+      metricCard("Null balanced accuracy", num(perm.null_mean, 3) + " ± " + num(perm.null_sd, 3), "mean ± SD") +
+      metricCard("Confusion matrix", '<span style="font-size:13px;" class="mono">TN ' + (pm.confusion_matrix ? pm.confusion_matrix[0][0] : "—") + ' · FP ' + (pm.confusion_matrix ? pm.confusion_matrix[0][1] : "—") + ' · FN ' + (pm.confusion_matrix ? pm.confusion_matrix[1][0] : "—") + ' · TP ' + (pm.confusion_matrix ? pm.confusion_matrix[1][1] : "—") + '</span>', "pooled out-of-fold") +
+      '</div></div>';
+    primaryHtml += '<div class="grid cols-4 figures-grid">' + imageCard("fig_confusion_matrix.png", "Confusion matrix", images) + imageCard("fig_roc_curve.png", "ROC curve", images) + imageCard("fig_per_participant.png", "Per-participant balanced accuracy", images) + imageCard("fig_coefficients.png", "Standardised coefficients", images) + '</div>';
+    const ppRows = (primary.per_participant || []).map((r) => [esc(r.participant_alias), esc((r.condition_order || "").replace("_", " → ") || "—"), String(r.n_calm), String(r.n_stress), num(r.balanced_accuracy, 3), num(r.sensitivity, 3), num(r.specificity, 3), num(r.auroc, 3), num(r.brier, 3)]);
+    const participantsHtml = '<div class="card"><h2>Per-participant performance</h2>' +
+      '<div class="card-sub">Leave-one-subject-out metrics for each primary participant (pooled out-of-fold epochs).</div>' +
+      table(["Participant", "Order", { label: "Calm epochs", num: true }, { label: "Stress epochs", num: true }, { label: "Balanced acc", num: true }, { label: "Sensitivity", num: true }, { label: "Specificity", num: true }, { label: "AUROC", num: true }, { label: "Brier", num: true }], ppRows) + '</div>';
+
+    // Manipulation tab
+    let manipulationHtml = manipulationSection(metrics.manipulation_check, images);
+    if (!manipulationHtml) manipulationHtml = '<div class="empty-state">No manipulation check output.</div>';
+
+    // Secondary tab
+    let secondaryHtml = "";
+    const b = metrics.baselines || {};
+    const baselineRows = [];
+    if (b.majority_class) baselineRows.push(["Majority class", num(b.majority_class.balanced_accuracy, 3), num(b.majority_class.f1_macro, 3), num(b.majority_class.auroc, 3)]);
+    if (b.small_feature_set && !b.small_feature_set.skipped) baselineRows.push(["Small feature set (θ/β + α/θ)", num(b.small_feature_set.balanced_accuracy, 3), num(b.small_feature_set.f1_macro, 3), num(b.small_feature_set.auroc, 3)]);
+    secondaryHtml += '<div class="card"><h2>Baselines</h2>' + table(["Model", { label: "Balanced accuracy", num: true }, { label: "Macro F1", num: true }, { label: "AUROC", num: true }], baselineRows) + '</div>';
+
+    const tc = metrics.three_class || {};
+    if (tc.skipped) {
+      secondaryHtml += '<div class="card"><h2>Three-class demand model (H3)</h2><div class="notice-box">' + esc(tc.skipped) + '</div></div>';
+    } else if (tc.metrics) {
+      const perClass = Object.keys(tc.metrics.per_class || {}).map((name) => {
+        const c = tc.metrics.per_class[name];
+        return ['<span class="pill violet">' + esc(name) + '</span>', num(c.precision, 3), num(c.recall, 3), String(c.support)];
+      });
+      secondaryHtml += '<div class="card"><h2>Three-class demand model (H3)</h2>' +
+        '<div class="card-sub">Multinomial logistic regression; labels CALM / STRESS_MODERATE (first minute) / STRESS_HIGH (remaining 5 min). LOSO macro F1 is the primary secondary metric.</div>' +
+        '<div class="metric-grid">' +
+        metricCard("Macro F1", num(tc.metrics.macro_f1, 3), "chance = 0.333") +
+        metricCard("Balanced accuracy", num(tc.metrics.balanced_accuracy, 3), "chance = 0.333") +
+        metricCard("Accuracy", num(tc.metrics.accuracy, 3), "") +
+        metricCard("AUROC OvR", num(tc.metrics.auroc_ovr, 3), "descriptive") +
+        metricCard("Participants", String(tc.n_participants || 0), "") +
+        '</div><h3>Per class</h3>' +
+        table(["Class", { label: "Precision", num: true }, { label: "Recall", num: true }, { label: "Support", num: true }], perClass) +
+        '</div>';
+    }
+
+    const pers = metrics.personalisation || {};
+    if (!pers.skipped) {
+      const persRows = (pers.participants || []).map((r) => {
+        if (r.skipped) return [esc(r.participant_alias), '<span class="dim">' + esc(r.skipped) + '</span>', "—", "—", "—", "—"];
+        return [esc(r.participant_alias), String(r.n_calibration), String(r.n_test), num(r.personalised_balanced_accuracy, 3), num(r.loso_balanced_accuracy, 3), signed(r.difference, 3)];
+      });
+      secondaryHtml += '<div class="card"><h2>Personalisation (H4)</h2>' +
+        '<div class="card-sub">' + esc(pers.note || "") + ' First 30% of each condition used for participant-specific calibration; tested on the remaining 70%.</div>' +
+        '<div class="metric-grid">' +
+        metricCard("Personalised balanced acc", num(pers.mean_personalised_balanced_accuracy, 3), "mean across participants") +
+        metricCard("LOSO balanced acc", num(pers.mean_loso_balanced_accuracy, 3), "same held-out epochs") +
+        metricCard("Difference", signed(pers.mean_difference, 3), pers.difference_ci ? "95% CI " + num(pers.difference_ci[0], 3) + " – " + num(pers.difference_ci[1], 3) : "CI n/a") +
+        metricCard("Participants", String(pers.n_participants || 0), "with enough calibration epochs") +
+        '</div><h3>Per participant</h3>' +
+        table(["Participant", { label: "Calibration epochs", num: true }, { label: "Test epochs", num: true }, { label: "Personalised", num: true }, { label: "LOSO", num: true }, { label: "Difference", num: true }], persRows) +
+        '</div>';
+    }
+
+    const rf = metrics.random_forest || {};
+    if (rf.skipped) {
+      secondaryHtml += '<div class="card"><h2>Random forest sensitivity (H2)</h2><div class="notice-box">' + esc(rf.skipped) + '</div></div>';
+    } else if (rf.metrics) {
+      secondaryHtml += '<div class="card"><h2>Random forest sensitivity analysis</h2>' +
+        '<div class="card-sub">Secondary sensitivity model (500 trees, balanced class weights, tuned max depth, same LOSO design). Logistic regression remains the primary model.</div>' +
+        metricCards(rf.metrics) + '</div>';
+    }
+
+    // Sensitivity tab
+    let sensitivityHtml = "";
+    const sens = metrics.sensitivity || {};
+    const sensRows = Object.keys(sens).map((key) => {
+      const item = sens[key] || {};
+      if (item.skipped) return [esc(key.replace(/_/g, " ")), "—", "—", "—", "—", '<span class="dim">' + esc(item.skipped) + '</span>'];
+      const m = item.metrics || {};
+      const note = item.excluded_aliases && item.excluded_aliases.length ? "excluded: " + item.excluded_aliases.join(", ") : "";
+      return [esc(item.label || key.replace(/_/g, " ")), String(item.n_participants || 0), num(m.balanced_accuracy, 3), num(m.f1_macro, 3), num(m.auroc, 3), esc(note)];
+    });
+    sensitivityHtml += '<div class="card"><h2>Sensitivity analyses</h2>' +
+      '<div class="card-sub">Pre-registered sensitivity checks. The artifact-threshold ±20% check requires re-exporting with <code>analysis/export_study_dataset.py --artifact-scale 0.8</code> and <code>1.2</code> and running the analysis on each.</div>' +
+      table(["Analysis", { label: "Participants", num: true }, { label: "Balanced acc", num: true }, { label: "Macro F1", num: true }, { label: "AUROC", num: true }, "Note"], sensRows) +
+      '</div>';
+
+    const dc = metrics.driving_correlations;
+    if (dc && dc.correlations) {
+      const dcRows = dc.correlations.map((r) => [esc(r.anxiety), esc(r.metric), String(r.n), num(r.rho, 3), pval(r.p), pval(r.p_fdr), (r.ci_low === null ? "—" : num(r.ci_low, 3) + " – " + num(r.ci_high, 3))]);
+      sensitivityHtml += '<div class="card"><h2>Driving-performance correlations (H5, exploratory)</h2>' +
+        '<div class="card-sub">' + esc(dc.note || "") + '</div>' +
+        table(["Anxiety change", "Driving metric change", { label: "n", num: true }, { label: "Spearman ρ", num: true }, { label: "p", num: true }, { label: "p (FDR)", num: true }, { label: "Bootstrap 95% CI", num: true }], dcRows) +
+        '</div>';
+    }
+
+    // Exclusions tab
+    const ex = ds.exclusions || {};
+    const participantRows = (ex.participants || []).map((p) => {
+      const calm = p.conditions.CALM || {};
+      const stress = p.conditions.STRESS || {};
+      return [esc(p.participant_alias), esc((p.condition_order || "").replace("_", " → ") || "—"),
+        String(calm.valid_epochs || 0) + "/" + String(calm.epochs || 0) + " (" + num(calm.valid_pct, 0) + "%)",
+        String(stress.valid_epochs || 0) + "/" + String(stress.epochs || 0) + " (" + num(stress.valid_pct, 0) + "%)",
+        num(calm.valid_seconds, 0) + " s / " + num(stress.valid_seconds, 0) + " s",
+        p.primary_eligible ? '<span class="pill ok">eligible</span>' : '<span class="pill bad">excluded</span>'];
+    });
+    const exclusionsHtml = '<div class="card"><h2>Participant eligibility (pre-registered rules)</h2>' +
+      '<div class="card-sub">A condition requires ≥ 70% valid 2-s epochs and ≥ 5 min analysable data; both conditions are required for the primary analysis.</div>' +
+      table(["Participant", "Order", { label: "Calm valid epochs", num: true }, { label: "Stress valid epochs", num: true }, { label: "Valid seconds calm / stress", num: true }, "Primary"], participantRows) +
+      '</div>';
+
+    // Run tab
+    let runHtml = '<div class="card"><h2>Run summary</h2>' +
+      '<div class="metric-grid">' +
+      metricCard("Primary participants", String(ds.n_participants_primary || 0), "of " + (ds.n_participants_total || 0) + " recorded") +
+      metricCard("Primary epochs", String(ds.n_rows_primary || 0), "artifact-free CALM/STRESS epochs") +
+      metricCard("Permutations", String(perm.n_perm || 0), "block-swap within participant") +
+      metricCard("Bootstrap", String(ci.n_valid || 0) + " / " + (ci.n_boot || 0), "participant-level resamples") +
+      metricCard("Seed", String(run.seed === undefined ? "—" : run.seed), "fixed") +
+      metricCard("Dataset SHA-256", '<span style="font-size:12px;" class="mono">' + esc((run.dataset && run.dataset.sha256 || "").slice(0, 12)) + '…</span>', "frozen dataset") +
+      '</div>' +
+      (ds.below_minimum_sample ? '<div class="notice-box"><b>Below minimum sample:</b> fewer than 12 primary-eligible participants. Report as descriptive/exploratory, not confirmatory.</div>' : '') +
+      '<div class="dim tiny" style="margin-top:8px;">Generated ' + esc(metrics.generated_at || "") + ' · commit ' + esc((run.git_commit || "").slice(0, 10) || "n/a") + ' · ' + num(run.duration_seconds, 1) + ' s</div>' +
+      '</div>';
+    runHtml += '<div class="card"><h2>Run manifest</h2><pre class="job-log" style="max-height:280px;">' + esc(JSON.stringify({ generated_at: metrics.generated_at, run: metrics.run }, null, 2)) + '</pre></div>';
+
+    const tabs = [
+      ["primary", "Primary model"],
+      ["manipulation", "Manipulation check"],
+      ["participants", "Per-participant"],
+      ["secondary", "Secondary models"],
+      ["sensitivity", "Sensitivity"],
+      ["exclusions", "Exclusions"],
+      ["run", "Run details"]
+    ];
+    const panels = [
+      ["primary", primaryHtml],
+      ["manipulation", manipulationHtml],
+      ["participants", participantsHtml],
+      ["secondary", secondaryHtml],
+      ["sensitivity", sensitivityHtml],
+      ["exclusions", exclusionsHtml],
+      ["run", runHtml]
+    ];
+
+    let html = hero;
+    html += '<div class="result-tabs simple-only" role="tablist" aria-label="Model result sections">' +
+      tabs.map((tab) => '<button class="stab-btn' + (tab[0] === activeResultTab ? ' active' : '') + '" type="button" data-result-tab="' + tab[0] + '">' + esc(tab[1]) + '</button>').join("") +
+      '</div>';
+    html += '<div class="result-panels">' +
+      panels.map((panel) => '<div class="result-panel' + (panel[0] === activeResultTab ? ' active' : '') + '" data-result-panel="' + panel[0] + '">' + panel[1] + '</div>').join("") +
+      '</div>';
+    root.className = "results-root loaded";
+    root.innerHTML = html;
+    wireResultTabs();
+  }
+
+  function setResultTab(name) {
+    activeResultTab = name;
+    document.querySelectorAll(".result-tabs .stab-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.resultTab === name);
+    });
+    document.querySelectorAll(".result-panel").forEach((panel) => {
+      panel.classList.toggle("active", panel.dataset.resultPanel === name);
+    });
+  }
+
+  function wireResultTabs() {
+    document.querySelectorAll(".result-tabs .stab-btn").forEach((btn) => {
+      btn.addEventListener("click", function () { setResultTab(this.dataset.resultTab); });
+    });
+  }
+
+  async function loadResults() {
+    try {
+      const data = await ND.api("/api/results");
+      renderResults(data);
+    } catch (error) {
+      $("results-root").innerHTML = '<div class="error-box">' + esc(error.message) + '</div>';
+    }
+  }
+
+  $("refresh-results").addEventListener("click", function () { loadResults(); ND.toast("Refreshed"); });
+
+  (function boot() {
+    const panel = $("pipeline-panel");
+    panel.querySelector(".job-log").classList.remove("hidden");
+    ND.wirePipeline(panel, {
+      onFinish: function (kind) {
+        if (kind === "train") loadResults();
+      }
+    });
+    loadResults();
+  })();
+})();
+</script>
+{% endblock %}

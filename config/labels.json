@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "stress_moderate_seconds": 60,
+  "conditions": [
+    {"id": "BASELINE", "label": "Baseline", "short": "BASE", "color": "#60a5fa", "kind": "baseline"},
+    {"id": "BASELINE_EO", "label": "Baseline (eyes open)", "short": "BASE-EO", "color": "#60a5fa", "kind": "baseline"},
+    {"id": "BASELINE_EC", "label": "Baseline (eyes closed)", "short": "BASE-EC", "color": "#818cf8", "kind": "baseline"},
+    {"id": "PRACTICE", "label": "Practice", "short": "PRAC", "color": "#94a3b8", "kind": "practice"},
+    {"id": "CALM", "label": "Calm drive", "short": "CALM", "color": "#4ade80", "kind": "drive"},
+    {"id": "STRESS", "label": "Stress drive", "short": "STRESS", "color": "#f87171", "kind": "drive"},
+    {"id": "STROOP", "label": "Attention task (Stroop)", "short": "STROOP", "color": "#c084fc", "kind": "task"},
+    {"id": "OTHER", "label": "Other", "short": "OTHER", "color": "#94a3b8", "kind": "other"}
+  ],
+  "tags": [
+    {"id": "calm_traffic", "label": "Calm traffic"},
+    {"id": "heavy_traffic", "label": "Heavy traffic"},
+    {"id": "traffic_jam", "label": "Traffic jam"},
+    {"id": "rain", "label": "Rain"},
+    {"id": "night", "label": "Night"},
+    {"id": "highway", "label": "Highway"},
+    {"id": "attention_task", "label": "Attention task"},
+    {"id": "eyes_open", "label": "Eyes open"},
+    {"id": "eyes_closed", "label": "Eyes closed"},
+    {"id": "happy", "label": "Happy"},
+    {"id": "sad", "label": "Sad"},
+    {"id": "fear", "label": "Fear"}
+  ],
+  "feelings": [
+    {"id": "calm", "label": "Calm"},
+    {"id": "stressed", "label": "Stressed"},
+    {"id": "anxious", "label": "Anxious"},
+    {"id": "happy", "label": "Happy"},
+    {"id": "sad", "label": "Sad"},
+    {"id": "fear", "label": "Fear"},
+    {"id": "fatigued", "label": "Fatigued"},
+    {"id": "focused", "label": "Focused"},
+    {"id": "neutral", "label": "Neutral"}
+  ],
+  "exclusion_reasons": [
+    {"id": "test_session", "label": "Test / pilot session"},
+    {"id": "insufficient_quality", "label": "Insufficient signal quality (< 70% valid epochs)"},
+    {"id": "short_condition", "label": "Condition too short (< 5 min analysable)"},
+    {"id": "missing_questionnaire", "label": "Required questionnaire missing/incomplete"},
+    {"id": "unclosed_session", "label": "Session not closed properly"},
+    {"id": "protocol_deviation", "label": "Protocol deviation"},
+    {"id": "equipment_failure", "label": "Equipment failure (EEG / G29 / simulator)"},
+    {"id": "other", "label": "Other (see notes)"}
+  ],
+  "derived_labels": {
+    "two_class": {"CALM": "CALM", "STRESS": "STRESS"},
+    "three_class": {"CALM": "CALM", "STRESS": "STRESS_MODERATE|STRESS_HIGH"}
+  }
+}

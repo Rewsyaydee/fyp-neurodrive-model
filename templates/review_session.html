@@ -1,0 +1,867 @@
+{% extends "review_base.html" %}
+{% block title %}Session Review · NeuroDrive Review{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='plotly.min.js') }}"></script>
+<script>
+(function () {
+  "use strict";
+  const SESSION_ID = {{ session_id | tojson }};
+  const $ = (id) => document.getElementById(id);
+  let detail = null;
+  let taxonomy = null;
+  let schema = null;
+  let working = [];
+  let pendingStart = null;
+  let activeTab = "baseline";
+
+  /* ---------------------------------------------------------------- */
+  /* Small helpers                                                     */
+  /* ---------------------------------------------------------------- */
+  function condMeta(id) {
+    return (taxonomy.conditions || []).find((c) => c.id === id) || { id: id, label: id, short: id, color: "#94a3b8" };
+  }
+  function hexToRgba(hex, alpha) {
+    const h = String(hex || "#94a3b8").replace("#", "");
+    const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h.padEnd(6, "0");
+    const r = parseInt(full.slice(0, 2), 16);
+    const g = parseInt(full.slice(2, 4), 16);
+    const b = parseInt(full.slice(4, 6), 16);
+    return "rgba(" + r + "," + g + "," + b + "," + alpha + ")";
+  }
+  function optionsHtml(items, selected, blankLabel) {
+    const blank = blankLabel === undefined ? "" : '<option value="">' + ND.escapeHtml(blankLabel) + "</option>";
+    return blank + (items || []).map((item) =>
+      '<option value="' + ND.escapeHtml(item.id) + '"' + (item.id === selected ? " selected" : "") + ">" + ND.escapeHtml(item.label || item.id) + "</option>"
+    ).join("");
+  }
+  function durationS() {
+    const candidates = [
+      Number(detail.summary.duration_s) || 0,
+      detail.features.t.length ? Number(detail.features.t[detail.features.t.length - 1]) : 0,
+      detail.telemetry.t.length ? Number(detail.telemetry.t[detail.telemetry.t.length - 1]) : 0
+    ];
+    return Math.max.apply(null, candidates);
+  }
+  function featureInRange(start, end) {
+    const rows = [];
+    const times = detail.features.t;
+    for (let i = 0; i < times.length; i += 1) {
+      if (times[i] >= start && times[i] <= end) rows.push(i);
+    }
+    return rows;
+  }
+  function computeSegmentStats(segment) {
+    const indices = featureInRange(segment.start_rel, segment.end_rel);
+    const anxieties = [];
+    const qualities = [];
+    indices.forEach((index) => {
+      const a = detail.features.anxiety[index];
+      const q = detail.features.quality[index];
+      if (a !== null && a !== undefined && a !== "") anxieties.push(Number(a));
+      if (q !== null && q !== undefined && q !== "") qualities.push(Number(q));
+    });
+    const meanA = anxieties.length ? (anxieties.reduce((a, b) => a + b, 0) / anxieties.length) : null;
+    const good = qualities.filter((q) => q >= 70).length;
+    const goodPct = qualities.length ? Math.round(good / qualities.length * 100) : null;
+    return {
+      duration: Math.max(0, segment.end_rel - segment.start_rel),
+      meanAnxiety: meanA,
+      goodPct: goodPct,
+      rows: indices.length
+    };
+  }
+  function statsText(stats) {
+    const parts = [ND.fmtMMSS(stats.duration)];
+    parts.push(stats.meanAnxiety === null ? "anxiety —" : "mean anxiety " + stats.meanAnxiety.toFixed(1));
+    parts.push(stats.goodPct === null ? "quality —" : "quality ≥70: " + stats.goodPct + "%");
+    return parts.join(" · ");
+  }
+  function setSaveMessage(text, kind) {
+    const el = $("save-message");
+    if (!text) { el.className = "small hidden"; el.textContent = ""; return; }
+    el.className = (kind === "error" ? "error-box" : "ok-box") + " small";
+    el.textContent = text;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Header / stats / flags                                            */
+  /* ---------------------------------------------------------------- */
+  function renderHeader() {
+    const s = detail.summary;
+    document.title = s.alias + " · Session Review";
+    $("s-alias").textContent = s.alias;
+    $("s-status").innerHTML = ND.statusPill(s.status, s.status_label);
+    $("s-meta").textContent = ND.fmtDate(s.started_at) + " · " + ND.fmtDuration(s.duration_s) + " · " + (s.condition_order ? s.condition_order.replace("_", " → ") : "condition order not set");
+  }
+
+  function statCard(label, value, note) {
+    return '<div class="stat"><div class="stat-label">' + ND.escapeHtml(label) + '</div><div class="stat-value">' + value + '</div><div class="stat-note">' + ND.escapeHtml(note || "") + '</div></div>';
+  }
+
+  function renderStats() {
+    const s = detail.summary;
+    const q = s.quality || {};
+    const qualityText = (q.mean === null || q.mean === undefined) ? "—" : Number(q.mean).toFixed(0) + "/100";
+    const goodText = (q.good_pct === undefined || q.good_pct === null) ? "—" : Number(q.good_pct).toFixed(0) + "%";
+    const conds = s.conditions || {};
+    const condText = Object.keys(conds).filter((key) => conds[key] > 0).map((key) => condMeta(key).short + " " + ND.fmtMMSS(conds[key])).join(" · ") || "no segments";
+    $("s-stats").innerHTML = [
+      statCard("Duration", ND.fmtMMSS(s.duration_s), ND.fmtDuration(s.duration_s)),
+      statCard("EEG quality", qualityText, goodText + " of feature rows ≥70"),
+      statCard("Feature rows", String((s.counts && s.counts.features) || 0), "live qEEG rows"),
+      statCard("G29 telemetry", String((s.counts && s.counts.telemetry) || 0), s.availability.telemetry ? "rows logged" : "no telemetry file"),
+      statCard("Driving events", String((s.counts && s.counts.events) || 0), "hard brake / steer / lift-off"),
+      statCard("Segments", String(s.segment_count || 0), s.segments_source === "saved" ? "saved labels" : (s.segments_source === "auto" ? "auto from markers" : "none")),
+      statCard("Questionnaires", s.questionnaire_complete ? "Complete" : "Missing", s.questionnaire_complete ? "post-calm + post-stress" : (s.questionnaire_missing || []).slice(0, 2).join(", ")),
+      statCard("Conditions", '<span style="font-size:13px;">' + ND.escapeHtml(condText) + '</span>', "")
+    ].join("");
+  }
+
+  function renderFlags() {
+    const flags = detail.summary.flags || [];
+    const el = $("flags-banner");
+    if (!flags.length) {
+      el.className = "flags-banner ok";
+      el.innerHTML = '<span class="pill ok">No issues detected</span><span class="small">This session satisfies the pre-registered checks.</span>';
+      return;
+    }
+    const hasError = flags.some((f) => f.severity === "error");
+    el.className = "flags-banner" + (hasError ? " error" : "");
+    el.innerHTML = '<span class="pill ' + (hasError ? "bad" : "warn") + '">' + flags.length + ' flag(s)</span>' +
+      flags.map((f) => '<span class="flag ' + ND.escapeHtml(f.severity || "") + '">' + ND.escapeHtml(f.label) + '</span>').join("");
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Meta panel                                                        */
+  /* ---------------------------------------------------------------- */
+  function renderMeta() {
+    const s = detail.summary;
+    $("meta-alias").value = s.alias || "";
+    $("meta-condition-order").value = s.condition_order || "";
+    $("meta-include").checked = s.include !== false;
+    $("meta-exclude-reason").value = s.exclude_reason || "";
+    $("meta-exclude-reason").disabled = $("meta-include").checked;
+    $("meta-notes").value = s.notes || "";
+    const active = new Set(s.session_tags || []);
+    $("session-tags").innerHTML = (taxonomy.tags || []).map((tag) =>
+      '<span class="tag-toggle' + (active.has(tag.id) ? " active" : "") + '" data-tag="' + ND.escapeHtml(tag.id) + '">' + ND.escapeHtml(tag.label) + "</span>"
+    ).join("");
+    $("session-tags").querySelectorAll(".tag-toggle").forEach((chip) => {
+      chip.addEventListener("click", function () { this.classList.toggle("active"); });
+    });
+    $("meta-exclude-reason").innerHTML = '<option value="">— select reason —</option>' +
+      (taxonomy.exclusion_reasons || []).map((reason) => '<option value="' + ND.escapeHtml(reason.id) + '">' + ND.escapeHtml(reason.label) + "</option>").join("");
+    $("meta-exclude-reason").value = s.exclude_reason || "";
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Segments                                                          */
+  /* ---------------------------------------------------------------- */
+  function workingFromDetail() {
+    return (detail.segments || []).map((seg) => ({
+      id: seg.id,
+      start_rel: Number(seg.start_rel_s !== undefined ? seg.start_rel_s : (Number(seg.start_lsl_s) - Number(detail.start_lsl_s))),
+      end_rel: Number(seg.end_rel_s !== undefined ? seg.end_rel_s : (Number(seg.end_lsl_s) - Number(detail.start_lsl_s))),
+      condition: seg.condition,
+      tags: Array.isArray(seg.tags) ? seg.tags.slice() : [],
+      feeling: seg.feeling || "",
+      notes: seg.notes || "",
+      source: seg.source || "manual"
+    }));
+  }
+
+  function renderSegments() {
+    const container = $("segments");
+    if (!working.length) {
+      container.innerHTML = '<div class="empty-state" style="padding:20px;">No segments yet.<br><span class="small">Add a segment, or click the timeline twice to mark start and end.</span></div>';
+      return;
+    }
+    container.innerHTML = working.map((seg, index) => {
+      const meta = condMeta(seg.condition);
+      const tags = (taxonomy.tags || []).map((tag) =>
+        '<span class="tag-toggle' + (seg.tags.includes(tag.id) ? " active" : "") + '" data-tag="' + ND.escapeHtml(tag.id) + '">' + ND.escapeHtml(tag.label) + "</span>"
+      ).join("");
+      return '<div class="segment-row" data-index="' + index + '" style="border-left:3px solid ' + ND.escapeHtml(meta.color) + ';">' +
+        '<div class="seg-head">' +
+          '<span class="seg-dot" style="background:' + ND.escapeHtml(meta.color) + ';"></span>' +
+          '<b class="seg-title">' + ND.escapeHtml(meta.label) + '</b>' +
+          '<span class="seg-source">' + ND.escapeHtml(seg.source || "manual") + '</span>' +
+          '<button type="button" class="btn small danger seg-delete">Remove</button>' +
+        '</div>' +
+        '<div class="seg-fields">' +
+          '<label class="field"><span>Start (mm:ss)</span><input type="text" class="seg-start" value="' + ND.fmtMMSS(seg.start_rel) + '"></label>' +
+          '<label class="field"><span>End (mm:ss)</span><input type="text" class="seg-end" value="' + ND.fmtMMSS(seg.end_rel) + '"></label>' +
+          '<label class="field"><span>Condition</span><select class="seg-condition">' + optionsHtml(taxonomy.conditions, seg.condition) + '</select></label>' +
+          '<label class="field"><span>Feeling (self-report)</span><select class="seg-feeling">' + optionsHtml(taxonomy.feelings, seg.feeling, "— none —") + '</select></label>' +
+        '</div>' +
+        '<div class="seg-tags">' + tags + '</div>' +
+        '<div style="margin-top:7px;"><input type="text" class="seg-notes" placeholder="Segment notes (optional)" value="' + ND.escapeHtml(seg.notes || "") + '" style="width:100%;"></div>' +
+        '<div class="seg-stats" data-stats></div>' +
+      '</div>';
+    }).join("");
+
+    container.querySelectorAll(".segment-row").forEach((row) => {
+      const index = Number(row.dataset.index);
+      const seg = working[index];
+      const startInput = row.querySelector(".seg-start");
+      const endInput = row.querySelector(".seg-end");
+      const condSelect = row.querySelector(".seg-condition");
+      const feelSelect = row.querySelector(".seg-feeling");
+      const notesInput = row.querySelector(".seg-notes");
+      const statsEl = row.querySelector(".seg-stats");
+      const refreshStats = function () { statsEl.textContent = statsText(computeSegmentStats(seg)); };
+      refreshStats();
+
+      startInput.addEventListener("change", function () {
+        const value = ND.parseMMSS(this.value);
+        if (!Number.isFinite(value) || value < 0) { ND.toast("Invalid start time (use mm:ss)", "error"); this.value = ND.fmtMMSS(seg.start_rel); return; }
+        seg.start_rel = value;
+        if (seg.end_rel <= seg.start_rel) seg.end_rel = seg.start_rel + 1;
+        endInput.value = ND.fmtMMSS(seg.end_rel);
+        refreshStats(); renderTimeline();
+      });
+      endInput.addEventListener("change", function () {
+        const value = ND.parseMMSS(this.value);
+        if (!Number.isFinite(value) || value <= seg.start_rel) { ND.toast("End must be after start (mm:ss)", "error"); this.value = ND.fmtMMSS(seg.end_rel); return; }
+        seg.end_rel = value;
+        refreshStats(); renderTimeline();
+      });
+      condSelect.addEventListener("change", function () {
+        seg.condition = this.value;
+        const meta = condMeta(seg.condition);
+        row.style.borderLeftColor = meta.color;
+        row.querySelector(".seg-dot").style.background = meta.color;
+        row.querySelector(".seg-title").textContent = meta.label;
+        renderTimeline();
+      });
+      feelSelect.addEventListener("change", function () { seg.feeling = this.value; });
+      notesInput.addEventListener("input", function () { seg.notes = this.value; });
+      row.querySelectorAll(".seg-tags .tag-toggle").forEach((chip) => {
+        chip.addEventListener("click", function () {
+          const tag = this.dataset.tag;
+          const position = seg.tags.indexOf(tag);
+          if (position >= 0) seg.tags.splice(position, 1); else seg.tags.push(tag);
+          this.classList.toggle("active");
+        });
+      });
+      row.querySelector(".seg-delete").addEventListener("click", function () {
+        working.splice(index, 1);
+        renderSegments(); renderTimeline();
+      });
+    });
+  }
+
+  function addSegment(start, end, condition) {
+    const duration = durationS();
+    let s = Math.max(0, Math.min(start, duration - 1));
+    let e = Math.max(s + 1, Math.min(end, duration || e + 1));
+    if (!(e > s)) e = s + 1;
+    working.push({
+      id: "seg-" + Date.now().toString(36),
+      start_rel: Math.round(s * 100) / 100,
+      end_rel: Math.round(e * 100) / 100,
+      condition: condition || "CALM",
+      tags: [],
+      feeling: "",
+      notes: "",
+      source: "manual"
+    });
+    renderSegments();
+    renderTimeline();
+    const rows = $("segments").querySelectorAll(".segment-row");
+    if (rows.length) rows[rows.length - 1].scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Timeline                                                          */
+  /* ---------------------------------------------------------------- */
+  function niceTickStep(duration) {
+    const steps = [5, 10, 15, 30, 60, 120, 180, 300, 600, 900];
+    for (let i = 0; i < steps.length; i += 1) {
+      if (duration / steps[i] <= 12) return steps[i];
+    }
+    return 1200;
+  }
+
+  function renderTimeline() {
+    const container = $("timeline");
+    if (!window.Plotly) { container.innerHTML = '<div class="error-box">Plotly failed to load.</div>'; return; }
+    const duration = Math.max(durationS(), 1);
+    const showBands = $("toggle-bands").checked;
+    const showControls = $("toggle-controls").checked;
+    const showEvents = $("toggle-events").checked;
+
+    const traces = [];
+    traces.push({
+      x: detail.features.t, y: detail.features.anxiety, type: "scatter", mode: "lines",
+      name: "Anxiety (0-100)", line: { color: "#ff85a2", width: 2 }, yaxis: "y", xaxis: "x",
+      hovertemplate: "Anxiety %{y:.1f}<extra></extra>"
+    });
+    traces.push({
+      x: detail.features.t, y: detail.features.quality, type: "scatter", mode: "lines",
+      name: "Signal quality", line: { color: "rgba(160,200,255,0.55)", width: 1, dash: "dot" },
+      yaxis: "y", xaxis: "x", hovertemplate: "Quality %{y:.0f}<extra></extra>"
+    });
+
+    if (showEvents && detail.events.length) {
+      const groups = {};
+      detail.events.forEach((event) => {
+        const type = event.type || "EVENT";
+        if (!groups[type]) groups[type] = { x: [], y: [], text: [] };
+        groups[type].x.push(event.t);
+        groups[type].y.push(108);
+        groups[type].text.push(ND.fmtMMSS(event.t) + " · " + type + (event.note ? " · " + event.note : ""));
+      });
+      const styles = {
+        HARD_BRAKE: { color: "#f87171", symbol: "triangle-down" },
+        STEER_REVERSAL: { color: "#ffb86b", symbol: "diamond" },
+        THROTTLE_DROP: { color: "#67e8f9", symbol: "circle" },
+        HUD_EVENT: { color: "#c084fc", symbol: "square" }
+      };
+      Object.keys(groups).forEach((type) => {
+        const style = styles[type] || { color: "#94a3b8", symbol: "circle" };
+        traces.push({
+          x: groups[type].x, y: groups[type].y, text: groups[type].text, type: "scatter", mode: "markers",
+          name: type, marker: { color: style.color, symbol: style.symbol, size: 8, line: { color: "#1a0a11", width: 1 } },
+          yaxis: "y", xaxis: "x", hovertemplate: "%{text}<extra>" + type + "</extra>"
+        });
+      });
+    }
+
+    if (showBands) {
+      const bands = [
+        ["delta", "#60a5fa"], ["theta", "#a78bfa"], ["alpha", "#34d399"], ["beta", "#fbbf24"], ["gamma", "#fb7185"]
+      ];
+      bands.forEach(([key, color]) => {
+        traces.push({
+          x: detail.features.t, y: detail.features[key], type: "scatter", mode: "lines",
+          name: key + " %", line: { color: color, width: 1.4 }, yaxis: "y2", xaxis: "x2", opacity: 0.9,
+          hovertemplate: key + " %{y:.1f}%<extra></extra>"
+        });
+      });
+    }
+
+    if (showControls) {
+      const steer = detail.telemetry.steer.map((v) => (v === null || v === undefined ? null : Number(v) * 100));
+      traces.push({ x: detail.telemetry.t, y: steer, type: "scatter", mode: "lines", name: "Steering (x100)", line: { color: "#ff85a2", width: 1.3 }, yaxis: "y3", xaxis: "x3", hovertemplate: "Steering %{y:.0f}<extra></extra>" });
+      traces.push({ x: detail.telemetry.t, y: detail.telemetry.throttle, type: "scatter", mode: "lines", name: "Throttle %", line: { color: "#4ade80", width: 1.3 }, yaxis: "y3", xaxis: "x3", hovertemplate: "Throttle %{y:.0f}%<extra></extra>" });
+      traces.push({ x: detail.telemetry.t, y: detail.telemetry.brake, type: "scatter", mode: "lines", name: "Brake %", line: { color: "#f87171", width: 1.3 }, yaxis: "y3", xaxis: "x3", hovertemplate: "Brake %{y:.0f}%<extra></extra>" });
+    }
+
+    const simple = !ND.isDetailsView();
+    let timelineHeight = 640;
+    if (simple) {
+      const card = $("timeline-card");
+      const head = card ? card.querySelector(".timeline-head") : null;
+      if (card) {
+        const style = window.getComputedStyle(card);
+        const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+        const headHeight = head ? head.getBoundingClientRect().height + 8 : 32;
+        timelineHeight = Math.max(260, Math.round(card.clientHeight - padding - headHeight));
+      } else {
+        timelineHeight = 520;
+      }
+    }
+
+    const shapes = [];
+    const annotations = [];
+    working.forEach((seg) => {
+      const meta = condMeta(seg.condition);
+      shapes.push({
+        type: "rect", xref: "x3", yref: "paper", x0: seg.start_rel, x1: seg.end_rel, y0: 0, y1: 1,
+        fillcolor: hexToRgba(meta.color, 0.16), line: { width: 0 }, layer: "below"
+      });
+      annotations.push({
+        x: (seg.start_rel + seg.end_rel) / 2, y: 1.015, xref: "x3", yref: "paper", text: meta.short || meta.id,
+        showarrow: false, font: { size: simple ? 11.5 : 10, color: meta.color }, yanchor: "bottom"
+      });
+    });
+
+    const step = niceTickStep(duration);
+    const tickvals = [];
+    for (let t = 0; t <= duration + 0.001; t += step) tickvals.push(Math.round(t * 100) / 100);
+    const ticktext = tickvals.map((t) => ND.fmtMMSS(t));
+    if (tickvals[tickvals.length - 1] < duration - step * 0.35) {
+      tickvals.push(duration);
+      ticktext.push(ND.fmtMMSS(duration));
+    }
+
+    const axisBase = { domain: [0, 1], fixedrange: false, gridcolor: "rgba(255,255,255,0.06)", zerolinecolor: "rgba(255,255,255,0.12)", linecolor: "rgba(255,255,255,0.18)", color: "rgba(255,209,220,0.62)" };
+    const layout = {
+      height: timelineHeight,
+      margin: simple ? { l: 64, r: 18, t: 64, b: 46 } : { l: 62, r: 18, t: 58, b: 44 },
+      paper_bgcolor: "rgba(0,0,0,0)",
+      plot_bgcolor: "rgba(0,0,0,0)",
+      font: { color: "#ffe6ee", size: simple ? 12.5 : 11 },
+      showlegend: true,
+      legend: { orientation: "h", x: 0, y: 1.11, font: { size: simple ? 11.5 : 10 }, bgcolor: "rgba(0,0,0,0)" },
+      hovermode: "closest",
+      shapes: shapes,
+      annotations: annotations,
+      xaxis: Object.assign({}, axisBase, { anchor: "y", showticklabels: false }),
+      yaxis: Object.assign({}, axisBase, { domain: [0.69, 0.985], title: { text: "Anxiety / quality", font: { size: 10 } }, range: [0, 112], fixedrange: false }),
+      xaxis2: Object.assign({}, axisBase, { anchor: "y2", showticklabels: false, matches: "x" }),
+      yaxis2: Object.assign({}, axisBase, { domain: [0.39, 0.63], title: { text: "Band power (%)", font: { size: 10 } }, fixedrange: false }),
+      xaxis3: Object.assign({}, axisBase, { anchor: "y3", matches: "x", tickmode: "array", tickvals: tickvals, ticktext: ticktext, title: { text: "Elapsed from session start (mm:ss)", font: { size: 11 } } }),
+      yaxis3: Object.assign({}, axisBase, { domain: [0.0, 0.30], title: { text: "Controls (steer &times;100, %)", font: { size: 10 } }, range: [-110, 110], fixedrange: false })
+    };
+    const config = { displaylogo: false, responsive: true, modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"] };
+    Plotly.react(container, traces, layout, config);
+    if (container.removeAllListeners) container.removeAllListeners("plotly_click");
+    container.on("plotly_click", function (event) {
+      if (!event.points || !event.points.length) return;
+      const x = Number(event.points[0].x);
+      if (!Number.isFinite(x)) return;
+      if (pendingStart === null) {
+        pendingStart = x;
+        ND.toast("Start " + ND.fmtMMSS(x) + " — click again to set the end", "ok");
+      } else {
+        const start = Math.min(pendingStart, x);
+        const end = Math.max(pendingStart, x);
+        pendingStart = null;
+        if (end - start < 1) { ND.toast("Click further apart (at least 1 second)", "error"); return; }
+        addSegment(start, end, "CALM");
+        ND.toast("Segment added " + ND.fmtMMSS(start) + "–" + ND.fmtMMSS(end), "ok");
+      }
+    });
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Questionnaires                                                    */
+  /* ---------------------------------------------------------------- */
+  const Q_SCALE_LABELS = ["Not at all", "Somewhat", "Moderately so", "Very much so"];
+
+  function renderQuestionnaires() {
+    const raw = (detail.questionnaires && detail.questionnaires.raw) || {};
+    const tabs = $("q-tabs");
+    const panels = $("q-panels");
+    tabs.innerHTML = "";
+    panels.innerHTML = "";
+    schema.timepoints.forEach((tp, tpIndex) => {
+      const tRaw = raw[tp.id] || {};
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.className = "tab-btn" + (tp.id === activeTab ? " active" : "");
+      tab.dataset.tp = tp.id;
+      tab.textContent = tp.label;
+      tab.addEventListener("click", function () {
+        activeTab = tp.id;
+        tabs.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tp === activeTab));
+        panels.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.dataset.tp === activeTab));
+        updateScores();
+      });
+      tabs.appendChild(tab);
+      const panel = document.createElement("div");
+      panel.className = "tab-panel" + (tp.id === activeTab ? " active" : "");
+      panel.dataset.tp = tp.id;
+      tp.instruments.forEach((instId) => {
+        panel.appendChild(buildInstrument(tp, instId, tRaw[instId]));
+      });
+      panels.appendChild(panel);
+    });
+    panels.oninput = updateScores;
+    panels.onchange = updateScores;
+    updateScores();
+  }
+
+  function scaleSelect(name, min, max, value) {
+    let html = '<select name="' + ND.escapeHtml(name) + '"><option value="">—</option>';
+    for (let v = min; v <= max; v += 1) {
+      html += '<option value="' + v + '"' + (Number(value) === v ? " selected" : "") + ">" + v + "</option>";
+    }
+    return html + "</select>";
+  }
+
+  function buildInstrument(tp, instId, rawValue) {
+    const inst = schema.instruments[instId];
+    const wrap = document.createElement("div");
+    wrap.className = "instrument";
+    const labels = tp.instrument_labels || {};
+    wrap.innerHTML = "<h4>" + ND.escapeHtml(labels[instId] || inst.label) + "</h4>" +
+      (inst.note ? '<div class="inst-note">' + ND.escapeHtml(inst.note) + "</div>" : "");
+    const body = document.createElement("div");
+    if (inst.type === "items") {
+      const values = Array.isArray(rawValue) ? rawValue : [];
+      const scale = inst.scale;
+      const scaleLabels = inst.scale_labels || scale.map(String);
+      inst.items.forEach((text, index) => {
+        const row = document.createElement("div");
+        row.className = "q-row";
+        let opts = "";
+        scale.forEach((value, vIndex) => {
+          const checked = Number(values[index]) === value;
+          opts += '<label class="q-opt num" title="' + ND.escapeHtml(scaleLabels[vIndex] || String(value)) + '">' +
+            '<input type="radio" name="q_' + tp.id + "_" + instId + "_" + index + '" value="' + value + '"' + (checked ? " checked" : "") + ">" +
+            "<span>" + value + "</span></label>";
+        });
+        row.innerHTML = "<div>" + ND.escapeHtml(text) + '</div><div class="q-options">' + opts + "</div>";
+        body.appendChild(row);
+      });
+      if (instId === "ssq") {
+        const legend = document.createElement("div");
+        legend.className = "inst-note";
+        legend.textContent = "0 = None, 1 = Slight, 2 = Moderate, 3 = Severe. Flag any item rated 2 or 3.";
+        body.appendChild(legend);
+      }
+    } else if (inst.type === "scales") {
+      inst.scales.forEach((scale) => {
+        const value = rawValue && rawValue[scale.id] !== undefined ? Number(rawValue[scale.id]) : null;
+        const row = document.createElement("div");
+        row.className = "q-row";
+        let opts = "";
+        for (let v = scale.min; v <= scale.max; v += 1) {
+          const title = v === scale.min ? scale.min_label : (v === scale.max ? scale.max_label : (v === Math.round((scale.min + scale.max) / 2) ? scale.mid_label : String(v)));
+          opts += '<label class="q-opt num" title="' + ND.escapeHtml(title || "") + '">' +
+            '<input type="radio" name="q_' + tp.id + "_" + instId + "_" + scale.id + '" value="' + v + '"' + (value === v ? " checked" : "") + ">" +
+            "<span>" + v + "</span></label>";
+        }
+        row.innerHTML = "<div><b>" + ND.escapeHtml(scale.label) + "</b><div class='dim tiny'>" + ND.escapeHtml(scale.min_label) + " (" + scale.min + ") → " + ND.escapeHtml(scale.max_label) + " (" + scale.max + ")</div></div><div class='q-options'>" + opts + "</div>";
+        body.appendChild(row);
+      });
+    } else if (inst.type === "sliders") {
+      const values = rawValue && typeof rawValue === "object" ? rawValue : {};
+      inst.items.forEach((item) => {
+        const value = values[item.id] !== undefined && values[item.id] !== null ? Number(values[item.id]) : null;
+        const row = document.createElement("div");
+        row.className = "q-row";
+        row.innerHTML = "<div><b>" + ND.escapeHtml(item.label) + "</b><div class='dim tiny'>" + ND.escapeHtml(item.hint || "") + " (" + inst.min + "–" + inst.max + ")</div></div>" +
+          '<div class="q-scale-row"><input type="number" class="q-num" name="q_' + tp.id + "_" + instId + "_" + item.id + '" min="' + inst.min + '" max="' + inst.max + '" step="5" value="' + (value === null ? "" : value) + '" placeholder="—" style="width:90px;"></div>';
+        body.appendChild(row);
+      });
+    } else if (inst.type === "fields") {
+      const values = rawValue && typeof rawValue === "object" ? rawValue : {};
+      inst.fields.forEach((field) => {
+        const value = values[field.id] !== undefined && values[field.id] !== null ? values[field.id] : "";
+        const row = document.createElement("div");
+        row.className = "q-row";
+        const name = "q_" + tp.id + "_" + instId + "_" + field.id;
+        if (field.type === "text") {
+          row.innerHTML = "<div>" + ND.escapeHtml(field.label) + '</div><div><input type="text" name="' + name + '" value="' + ND.escapeHtml(value) + '" style="width:100%;"></div>';
+        } else if (field.max - field.min <= 10) {
+          row.innerHTML = "<div><b>" + ND.escapeHtml(field.label) + "</b><div class='dim tiny'>" + field.min + " = " + ND.escapeHtml(field.min_label || "") + " → " + field.max + " = " + ND.escapeHtml(field.max_label || "") + "</div></div><div>" + scaleSelect(name, field.min, field.max, value) + "</div>";
+        } else {
+          row.innerHTML = "<div>" + ND.escapeHtml(field.label) + '</div><div><input type="number" class="q-num" name="' + name + '" min="' + field.min + '" max="' + field.max + '" value="' + ND.escapeHtml(value) + '" style="width:90px;"></div>';
+        }
+        body.appendChild(row);
+      });
+    }
+    wrap.appendChild(body);
+    return wrap;
+  }
+
+  function collectQuestionnaires() {
+    const result = {};
+    schema.timepoints.forEach((tp) => {
+      const tpData = {};
+      tp.instruments.forEach((instId) => {
+        const inst = schema.instruments[instId];
+        const prefix = "q_" + tp.id + "_" + instId + "_";
+        if (instId === "stai6") {
+          tpData.stai6 = inst.items.map((_, index) => {
+            const el = document.querySelector('input[name="' + prefix + index + '"]:checked');
+            return el ? Number(el.value) : null;
+          });
+        } else if (instId === "sam") {
+          const obj = {};
+          inst.scales.forEach((scale) => {
+            const el = document.querySelector('input[name="' + prefix + scale.id + '"]:checked');
+            obj[scale.id] = el ? Number(el.value) : null;
+          });
+          tpData.sam = obj;
+        } else if (instId === "nasa_tlx") {
+          const obj = {};
+          inst.items.forEach((item) => {
+            const el = document.querySelector('[name="' + prefix + item.id + '"]');
+            const num = el && el.value !== "" ? Number(el.value) : null;
+            obj[item.id] = Number.isFinite(num) ? num : null;
+          });
+          tpData.nasa_tlx = obj;
+        } else if (instId === "ssq") {
+          tpData.ssq = inst.items.map((_, index) => {
+            const el = document.querySelector('input[name="' + prefix + index + '"]:checked');
+            if (!el) return null;
+            const num = Number(el.value);
+            return Number.isFinite(num) ? num : null;
+          });
+        } else if (inst.type === "scales" || inst.type === "fields") {
+          const obj = {};
+          (inst.scales || inst.fields).forEach((field) => {
+            const el = document.querySelector('[name="' + prefix + field.id + '"]');
+            if (!el) { obj[field.id] = null; return; }
+            if (field.type === "text" || el.tagName === "INPUT" && el.type === "text") {
+              obj[field.id] = el.value.trim();
+            } else if (el.value === "") {
+              obj[field.id] = null;
+            } else {
+              const num = Number(el.value);
+              obj[field.id] = Number.isFinite(num) ? num : null;
+            }
+          });
+          tpData[instId] = obj;
+        }
+      });
+      result[tp.id] = tpData;
+    });
+    return result;
+  }
+
+  function scoreStai(values) {
+    if (!Array.isArray(values) || values.length < 6 || values.slice(0, 6).some((v) => v === null || v === undefined)) return { complete: false, raw: null, normalized: null };
+    const scored = values.slice(0, 6).map((v, i) => ([0, 3, 4].includes(i) ? 5 - v : v));
+    const raw = scored.reduce((a, b) => a + b, 0);
+    return { complete: true, raw: raw, normalized: Math.round(raw * 20 / 6 * 100) / 100 };
+  }
+  function scoreSsq(values) {
+    if (!Array.isArray(values) || values.length < 10 || values.slice(0, 10).some((v) => v === null || v === undefined)) return { complete: false, total: null, anyFlag: false };
+    const total = values.slice(0, 10).reduce((a, b) => a + b, 0);
+    const flagged = values.slice(0, 10).filter((v) => v >= 2).length;
+    return { complete: true, total: total, anyFlag: flagged > 0 };
+  }
+  function scoreTlx(values) {
+    if (!values) return null;
+    const vals = Object.values(values).filter((v) => v !== null && v !== undefined);
+    if (vals.length !== 6) return null;
+    return Math.round(vals.reduce((a, b) => a + b, 0) / 6 * 100) / 100;
+  }
+
+  function updateScores() {
+    if (!schema) return;
+    const collected = collectQuestionnaires();
+    const tp = schema.timepoints.find((item) => item.id === activeTab) || schema.timepoints[0];
+    const scores = detail.questionnaires && detail.questionnaires.scores ? detail.questionnaires.scores[tp.id] : null;
+    const data = collected[tp.id] || {};
+    const chips = [];
+    if (tp.instruments.includes("stai6")) {
+      const stai = scoreStai(data.stai6);
+      chips.push('<span class="q-score">STAI-6 raw<b>' + (stai.complete ? stai.raw + " / 24" : "—") + '</b></span>');
+      chips.push('<span class="q-score">STAI-6 norm<b>' + (stai.complete ? stai.normalized : "—") + '</b></span>');
+    }
+    if (tp.instruments.includes("sam")) {
+      const sam = data.sam || {};
+      chips.push('<span class="q-score">SAM valence<b>' + (sam.valence !== null && sam.valence !== undefined ? sam.valence : "—") + '</b></span>');
+      chips.push('<span class="q-score">SAM arousal<b>' + (sam.arousal !== null && sam.arousal !== undefined ? sam.arousal : "—") + '</b></span>');
+    }
+    if (tp.instruments.includes("nasa_tlx")) {
+      const tlx = scoreTlx(data.nasa_tlx);
+      chips.push('<span class="q-score">NASA-TLX mean<b>' + (tlx === null ? "—" : tlx) + '</b></span>');
+    }
+    if (tp.instruments.includes("ssq")) {
+      const ssq = scoreSsq(data.ssq);
+      chips.push('<span class="q-score">SSQ-style total<b>' + (ssq.complete ? ssq.total + " / 30" : "—") + '</b></span>');
+      if (ssq.complete) chips.push('<span class="q-score" style="' + (ssq.anyFlag ? "border-color:rgba(248,113,113,.45);color:#f87171;" : "") + '">Flagged items ≥2<b>' + (ssq.anyFlag ? "yes" : "no") + '</b></span>');
+    }
+    $("q-scores").innerHTML = chips.join("");
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Save / load                                                       */
+  /* ---------------------------------------------------------------- */
+  function collectPayload() {
+    const tags = Array.from($("session-tags").querySelectorAll(".tag-toggle.active")).map((el) => el.dataset.tag);
+    const startLsl = Number(detail.start_lsl_s);
+    const segments = working.map((seg) => ({
+      id: seg.id,
+      start_lsl_s: Math.round((startLsl + Number(seg.start_rel)) * 1000000) / 1000000,
+      end_lsl_s: Math.round((startLsl + Number(seg.end_rel)) * 1000000) / 1000000,
+      condition: seg.condition,
+      tags: seg.tags,
+      feeling: seg.feeling,
+      notes: seg.notes,
+      source: seg.source || "manual"
+    }));
+    return {
+      alias: $("meta-alias").value.trim(),
+      condition_order: $("meta-condition-order").value,
+      include: $("meta-include").checked,
+      exclude_reason: $("meta-exclude-reason").value,
+      session_tags: tags,
+      notes: $("meta-notes").value,
+      segments: segments,
+      questionnaires: collectQuestionnaires()
+    };
+  }
+
+  function applyDetail(newDetail) {
+    detail = newDetail;
+    taxonomy = detail.taxonomy || taxonomy;
+    schema = detail.questionnaire_schema || schema;
+    working = workingFromDetail();
+    pendingStart = null;
+    renderHeader(); renderStats(); renderFlags(); renderMeta(); renderSegments(); renderQuestionnaires(); renderTimeline();
+  }
+
+  async function saveLabels() {
+    setSaveMessage("");
+    const buttons = document.querySelectorAll(".save-btn");
+    buttons.forEach((b) => { b.disabled = true; });
+    try {
+      const data = await ND.api("/api/session/" + encodeURIComponent(SESSION_ID) + "/labels", { method: "POST", body: collectPayload() });
+      setSaveMessage("Labels saved.", "ok");
+      ND.toast("Labels saved", "ok");
+      activeTab = activeTab || "baseline";
+      applyDetail(data.detail);
+    } catch (error) {
+      const extra = error.data && error.data.errors ? error.data.errors.join(" · ") : "";
+      setSaveMessage((error.message || "Could not save") + (extra && extra !== error.message ? " — " + extra : ""), "error");
+      ND.toast("Could not save labels", "error");
+    } finally {
+      buttons.forEach((b) => { b.disabled = false; });
+    }
+  }
+
+  async function load() {
+    try {
+      const data = await ND.api("/api/session/" + encodeURIComponent(SESSION_ID));
+      if (!taxonomy) taxonomy = data.taxonomy;
+      if (!schema) schema = data.questionnaire_schema;
+      applyDetail(data);
+    } catch (error) {
+      ND.toast(error.message, "error");
+      $("s-alias").textContent = "Session not found";
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Wire UI                                                           */
+  /* ---------------------------------------------------------------- */
+  $("add-segment-btn").addEventListener("click", function () {
+    const duration = durationS();
+    let start = 0;
+    if (working.length) {
+      const last = working[working.length - 1];
+      start = Math.min(last.end_rel, Math.max(0, duration - 1));
+    }
+    addSegment(start, Math.min(duration || start + 60, start + 60), "CALM");
+  });
+  $("meta-include").addEventListener("change", function () { $("meta-exclude-reason").disabled = this.checked; });
+  document.querySelectorAll(".save-btn").forEach((btn) => btn.addEventListener("click", saveLabels));
+  ["toggle-bands", "toggle-controls", "toggle-events"].forEach((id) => $(id).addEventListener("change", renderTimeline));
+
+  function setSideTab(name) {
+    document.querySelectorAll(".stab-btn").forEach((btn) => btn.classList.toggle("active", btn.dataset.sideTab === name));
+    document.querySelectorAll(".side-panel").forEach((panel) => panel.classList.toggle("active", panel.dataset.sidePanel === name));
+  }
+  document.querySelectorAll(".stab-btn").forEach((btn) => {
+    btn.addEventListener("click", function () { setSideTab(this.dataset.sideTab); });
+  });
+
+  let resizeTimer = null;
+  window.addEventListener("resize", function () {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () { if (detail) renderTimeline(); }, 180);
+  });
+
+  load();
+})();
+</script>
+{% endblock %}
+
+{% block content %}
+<div class="page-head session-head">
+  <div>
+    <div class="small session-back"><a href="/">&larr; Session Library</a></div>
+    <h1><span id="s-alias">Loading…</span> <span id="s-status" style="vertical-align:middle;"></span></h1>
+    <div class="sub" id="s-meta"></div>
+  </div>
+  <div class="actions">
+    <a class="btn ghost" href="/results">Model Results</a>
+    <button class="btn primary save-btn" type="button">Save labels</button>
+  </div>
+</div>
+
+<div id="save-message" class="small hidden"></div>
+
+<div class="session-workspace">
+  <div class="session-main">
+    <div class="card timeline-card" id="timeline-card">
+      <div class="timeline-head">
+        <h2>Timeline</h2>
+        <div class="timeline-toggles">
+          <label><input type="checkbox" id="toggle-bands" checked> Band powers</label>
+          <label><input type="checkbox" id="toggle-controls" checked> G29 controls</label>
+          <label><input type="checkbox" id="toggle-events" checked> Events</label>
+          <span class="timeline-hint">Click twice on the timeline to add a segment</span>
+        </div>
+      </div>
+      <div id="timeline" class="timeline"></div>
+    </div>
+    <div id="flags-banner" class="flags-banner"></div>
+  </div>
+
+  <div class="session-side">
+    <div class="session-tabs simple-only" role="tablist" aria-label="Session review sections">
+      <button class="stab-btn active" type="button" data-side-tab="segments">Segments</button>
+      <button class="stab-btn" type="button" data-side-tab="questionnaires">Questionnaires</button>
+      <button class="stab-btn" type="button" data-side-tab="labels">Session labels</button>
+      <button class="stab-btn" type="button" data-side-tab="overview">Stats &amp; guide</button>
+    </div>
+
+    <div class="card side-panel active" data-side-panel="segments" id="segments-card">
+      <div class="side-head">
+        <div>
+          <h2>Segments &amp; labels</h2>
+          <div class="card-sub">Protocol condition (ground truth) + scenario tags + self-report feeling. EEG anxiety is the outcome, not a label.</div>
+        </div>
+        <button class="btn small" id="add-segment-btn" type="button">+ Add segment</button>
+      </div>
+      <div id="segments"></div>
+      <div class="side-actions">
+        <button class="btn primary save-btn" type="button">Save labels</button>
+        <span class="dim small">Writes <code>data/labels/&lt;session&gt;.json</code>; raw files untouched.</span>
+      </div>
+    </div>
+
+    <div class="card side-panel" data-side-panel="questionnaires" id="questionnaires-card">
+      <h2>Questionnaires</h2>
+      <div class="card-sub">STAI-6, SAM, NASA-TLX, SSQ-style and post-condition ratings. Scores update live and are saved with the labels.</div>
+      <div class="tabs" id="q-tabs"></div>
+      <div class="q-scores" id="q-scores"></div>
+      <div id="q-panels"></div>
+      <div class="side-actions">
+        <button class="btn primary save-btn" type="button">Save labels &amp; questionnaires</button>
+      </div>
+    </div>
+
+    <div class="card side-panel" data-side-panel="labels" id="labels-card">
+      <h2>Session labels</h2>
+      <div class="form-grid">
+        <label class="field"><span>Participant alias (export uses this)</span><input type="text" id="meta-alias" maxlength="24"></label>
+        <label class="field"><span>Condition order</span>
+          <select id="meta-condition-order">
+            <option value="">— not set —</option>
+            <option value="CALM_STRESS">Calm → Stress</option>
+            <option value="STRESS_CALM">Stress → Calm</option>
+          </select>
+        </label>
+      </div>
+      <div style="margin-top:12px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <label class="small" style="display:flex; gap:6px; align-items:center;"><input type="checkbox" id="meta-include"> Include in study (uncheck = exclude)</label>
+      </div>
+      <div style="margin-top:10px;">
+        <label class="field"><span>Exclusion reason</span><select id="meta-exclude-reason"></select></label>
+      </div>
+      <div style="margin-top:14px;">
+        <div class="small muted" style="margin-bottom:6px;">Session tags (scenario / context)</div>
+        <div class="chip-row" id="session-tags"></div>
+      </div>
+      <div style="margin-top:14px;">
+        <label class="field"><span>Notes</span><textarea id="meta-notes" placeholder="Anything unusual about this session..."></textarea></label>
+      </div>
+    </div>
+
+    <div class="card side-panel" data-side-panel="overview" id="overview-card">
+      <h2>Session stats</h2>
+      <div class="grid stats" id="s-stats"></div>
+      <div class="overview-help">
+        <h2>How to label this session</h2>
+        <div class="small muted help-list">
+          <div><b>1. Condition</b> — what you asked the driver to do: <span class="kbd">CALM</span>, <span class="kbd">STRESS</span>, <span class="kbd">BASELINE_EO</span>, etc. This is the ground truth for <span class="kbd">label_2class</span> and <span class="kbd">label_3class</span>.</div>
+          <div><b>2. Tags</b> — the scenario: calm traffic, heavy traffic, rain, night, …</div>
+          <div><b>3. Feeling</b> — your/their self-report impression; the questionnaires give the quantitative version.</div>
+          <div><b>EEG anxiety</b> (low / medium / high) is the <i>outcome</i> shown in the timeline; never use it as the training label.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

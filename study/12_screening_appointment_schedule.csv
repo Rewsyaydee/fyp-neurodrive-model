@@ -1,0 +1,21 @@
+slot_id,date,time,participant_id,contact_method,status,reminder_sent,screening_outcome,notes
+S01,SCREEN_DAY1,10:00,,,Open,No,,15-minute screening call
+S02,SCREEN_DAY1,11:00,,,Open,No,,15-minute screening call
+S03,SCREEN_DAY1,14:00,,,Open,No,,15-minute screening call
+S04,SCREEN_DAY1,15:00,,,Open,No,,15-minute screening call
+S05,SCREEN_DAY1,16:00,,,Backup,No,,On-call screening slot
+S06,SCREEN_DAY2,10:00,,,Open,No,,15-minute screening call
+S07,SCREEN_DAY2,11:00,,,Open,No,,15-minute screening call
+S08,SCREEN_DAY2,14:00,,,Open,No,,15-minute screening call
+S09,SCREEN_DAY2,15:00,,,Open,No,,15-minute screening call
+S10,SCREEN_DAY2,16:00,,,Backup,No,,On-call screening slot
+S11,SCREEN_DAY3,10:00,,,Open,No,,15-minute screening call
+S12,SCREEN_DAY3,11:00,,,Open,No,,15-minute screening call
+S13,SCREEN_DAY3,14:00,,,Open,No,,15-minute screening call
+S14,SCREEN_DAY3,15:00,,,Open,No,,15-minute screening call
+S15,SCREEN_DAY3,16:00,,,Backup,No,,On-call screening slot
+S16,SCREEN_DAY4,10:00,,,Open,No,,15-minute screening call
+S17,SCREEN_DAY4,11:00,,,Open,No,,15-minute screening call
+S18,SCREEN_DAY4,14:00,,,Open,No,,15-minute screening call
+S19,SCREEN_DAY4,15:00,,,Open,No,,15-minute screening call
+S20,SCREEN_DAY4,16:00,,,Backup,No,,On-call screening slot

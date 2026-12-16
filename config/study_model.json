@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "random_seed": 42,
+  "features": [
+    "af7_delta_rel", "af7_theta_rel", "af7_alpha_rel", "af7_beta_rel", "af7_gamma_rel",
+    "af8_delta_rel", "af8_theta_rel", "af8_alpha_rel", "af8_beta_rel", "af8_gamma_rel",
+    "tp9_delta_rel", "tp9_theta_rel", "tp9_alpha_rel", "tp9_beta_rel", "tp9_gamma_rel",
+    "tp10_delta_rel", "tp10_theta_rel", "tp10_alpha_rel", "tp10_beta_rel", "tp10_gamma_rel",
+    "af7_tbr", "af7_alpha_theta", "af8_tbr", "af8_alpha_theta",
+    "tp9_tbr", "tp9_alpha_theta", "tp10_tbr", "tp10_alpha_theta",
+    "faa"
+  ],
+  "small_feature_set": [
+    "af7_tbr", "af7_alpha_theta", "af8_tbr", "af8_alpha_theta",
+    "tp9_tbr", "tp9_alpha_theta", "tp10_tbr", "tp10_alpha_theta"
+  ],
+  "primary": {
+    "label_column": "label_2class",
+    "positive_label": "STRESS",
+    "negative_label": "CALM",
+    "c_grid": [0.001, 0.01, 0.1, 1.0, 10.0, 100.0],
+    "inner_splits": 5,
+    "threshold": 0.5
+  },
+  "three_class": {
+    "label_column": "label_3class",
+    "classes": ["CALM", "STRESS_MODERATE", "STRESS_HIGH"],
+    "c_grid": [0.001, 0.01, 0.1, 1.0, 10.0, 100.0],
+    "inner_splits": 5
+  },
+  "bootstrap": {"n": 1000, "seed": 42},
+  "permutation": {"n": 1000, "seed": 42, "n_jobs": -1},
+  "personalisation": {"calibration_fraction": 0.3, "min_calibration_epochs": 30},
+  "random_forest": {"n_estimators": 500, "max_depth_grid": [null, 5, 10], "seed": 42},
+  "exclusions": {
+    "min_valid_epoch_pct": 70.0,
+    "min_condition_seconds": 300.0,
+    "epoch_step_s": 1.0,
+    "min_primary_participants": 12
+  },
+  "sensitivity": {
+    "trim_seconds": 60.0,
+    "ssq_total_threshold": 10,
+    "ssq_item_flag": 2
+  },
+  "paths": {
+    "dataset": "data/processed/study_v1/dataset.csv",
+    "questionnaires": "data/processed/study_v1/questionnaires.csv",
+    "driving_metrics": "data/processed/study_v1/driving_metrics.csv",
+    "manifest": "data/processed/study_v1/manifest.json",
+    "output": "artifacts/models/study_v1"
+  }
+}

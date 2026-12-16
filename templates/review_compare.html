@@ -1,0 +1,240 @@
+{% extends "review_base.html" %}
+{% block title %}Compare · NeuroDrive Review{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='plotly.min.js') }}"></script>
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const chartConfig = { displaylogo: false, responsive: true, modeBarButtonsToRemove: ["lasso2d", "select2d"] };
+  let lastSessions = null;
+  let activeCompareTab = "anxiety";
+  const plotted = new Set();
+
+  function isSimple() { return !ND.isDetailsView(); }
+
+  function chartHeight(el) {
+    if (ND.isDetailsView()) return 350;
+    const panel = el ? el.closest(".compare-panel") : null;
+    if (panel) {
+      const rect = panel.getBoundingClientRect();
+      const style = window.getComputedStyle(panel);
+      const inner = rect.height - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0);
+      if (inner > 220) return Math.round(inner);
+    }
+    return 520;
+  }
+
+  function chartLayout(title, extra, el) {
+    const simple = isSimple();
+    return Object.assign({
+      title: { text: title, font: { size: simple ? 15 : 13 }, x: 0.02, xanchor: "left" },
+      height: chartHeight(el),
+      margin: simple ? { l: 58, r: 22, t: 52, b: 50 } : { l: 52, r: 18, t: 46, b: 46 },
+      paper_bgcolor: "rgba(0,0,0,0)",
+      plot_bgcolor: "rgba(0,0,0,0)",
+      font: { color: "#ffe6ee", size: simple ? 12.5 : 11 },
+      xaxis: { gridcolor: "rgba(255,255,255,0.06)", zerolinecolor: "rgba(255,255,255,0.12)", color: "rgba(255,209,220,0.62)" },
+      yaxis: { gridcolor: "rgba(255,255,255,0.06)", zerolinecolor: "rgba(255,255,255,0.12)", color: "rgba(255,209,220,0.62)" },
+      showlegend: false
+    }, extra || {});
+  }
+
+  function cell(value, digits) {
+    const n = Number(value);
+    if (value === null || value === undefined || !Number.isFinite(n)) return "—";
+    return digits === undefined ? String(n) : n.toFixed(digits);
+  }
+
+  function plotAnxiety(sessions) {
+    const el = $("chart-anxiety");
+    if (!el) return;
+    const traces = [];
+    sessions.forEach((s) => {
+      if (s.calm_anxiety_mean === null || s.stress_anxiety_mean === null) return;
+      traces.push({
+        x: ["Calm", "Stress"], y: [s.calm_anxiety_mean, s.stress_anxiety_mean],
+        type: "scatter", mode: "lines+markers", name: s.alias,
+        line: { color: "rgba(255,133,162,0.45)", width: 1.2 }, marker: { size: 6, color: "#ff85a2" },
+        text: [s.alias, s.alias], hovertemplate: "%{text}: %{y:.1f}<extra></extra>"
+      });
+    });
+    const calmMeans = sessions.map((s) => Number(s.calm_anxiety_mean)).filter((v) => Number.isFinite(v));
+    const stressMeans = sessions.map((s) => Number(s.stress_anxiety_mean)).filter((v) => Number.isFinite(v));
+    if (calmMeans.length && stressMeans.length) {
+      const calmMean = calmMeans.reduce((a, b) => a + b, 0) / calmMeans.length;
+      const stressMean = stressMeans.reduce((a, b) => a + b, 0) / stressMeans.length;
+      traces.push({
+        x: ["Calm", "Stress"], y: [calmMean, stressMean], type: "scatter", mode: "lines+markers", name: "Mean",
+        line: { color: "#ffffff", width: 3 }, marker: { size: 8, color: "#ffffff" },
+        hovertemplate: "Mean: %{y:.1f}<extra></extra>"
+      });
+    }
+    Plotly.newPlot(el, traces, chartLayout("Mean EEG anxiety by condition (paired participants)", {
+      yaxis: { title: { text: "Mean anxiety (0-100)" }, gridcolor: "rgba(255,255,255,0.06)", zerolinecolor: "rgba(255,255,255,0.12)", color: "rgba(255,209,220,0.62)", rangemode: "tozero" }
+    }, el), chartConfig);
+    plotted.add("anxiety");
+  }
+
+  function plotScatter(sessions) {
+    const el = $("chart-scatter");
+    if (!el) return;
+    const sx = [], sy = [], st = [];
+    sessions.forEach((s) => {
+      if (s.calm_stai6_raw === null || s.stress_stai6_raw === null) return;
+      if (s.calm_anxiety_mean === null || s.stress_anxiety_mean === null) return;
+      sx.push(Number(s.stress_stai6_raw) - Number(s.calm_stai6_raw));
+      sy.push(Number(s.stress_anxiety_mean) - Number(s.calm_anxiety_mean));
+      st.push(s.alias);
+    });
+    Plotly.newPlot(el, [{
+      x: sx, y: sy, text: st, type: "scatter", mode: "markers+text", textposition: "top center",
+      marker: { size: 10, color: "#ff85a2", line: { color: "#1a0a11", width: 1 } },
+      textfont: { size: 11, color: "#ffe6ee" }, hovertemplate: "%{text}: STAI Δ %{x:+.1f}, anxiety Δ %{y:+.1f}<extra></extra>"
+    }], chartLayout("Self-report change vs EEG anxiety change (stress − calm)", {
+      xaxis: { title: { text: "STAI-6 raw change" }, gridcolor: "rgba(255,255,255,0.06)", zerolinecolor: "rgba(255,255,255,0.25)", color: "rgba(255,209,220,0.62)" },
+      yaxis: { title: { text: "Mean anxiety change" }, gridcolor: "rgba(255,255,255,0.06)", zerolinecolor: "rgba(255,255,255,0.25)", color: "rgba(255,209,220,0.62)" }
+    }, el), chartConfig);
+    plotted.add("scatter");
+  }
+
+  function plotQuality(sessions) {
+    const el = $("chart-quality");
+    if (!el) return;
+    const aliases = sessions.map((s) => s.alias);
+    Plotly.newPlot(el, [
+      { x: aliases, y: sessions.map((s) => s.calm_quality_good_pct), type: "bar", name: "Calm", marker: { color: "#4ade80" } },
+      { x: aliases, y: sessions.map((s) => s.stress_quality_good_pct), type: "bar", name: "Stress", marker: { color: "#f87171" } }
+    ], chartLayout("Good-quality feature rows by condition (%)", {
+      barmode: "group", showlegend: true, legend: { orientation: "h", y: 1.14, x: 0 },
+      yaxis: { title: { text: "% rows with quality ≥ 70" }, range: [0, 100], gridcolor: "rgba(255,255,255,0.06)", color: "rgba(255,209,220,0.62)" }
+    }, el), chartConfig);
+    plotted.add("quality");
+  }
+
+  function setCompareTab(name) {
+    activeCompareTab = name;
+    document.querySelectorAll(".compare-tabs .stab-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.compareTab === name);
+    });
+    document.querySelectorAll(".compare-panel").forEach((panel) => {
+      panel.classList.toggle("active", panel.dataset.comparePanel === name);
+    });
+    if (!lastSessions) return;
+    window.requestAnimationFrame(function () {
+      if (name === "anxiety") { plotAnxiety(lastSessions); Plotly.Plots.resize($("chart-anxiety")); }
+      else if (name === "scatter") { plotScatter(lastSessions); Plotly.Plots.resize($("chart-scatter")); }
+      else if (name === "quality") { plotQuality(lastSessions); Plotly.Plots.resize($("chart-quality")); }
+    });
+  }
+
+  function renderCharts() {
+    if (!lastSessions || !lastSessions.length) return;
+    if (ND.isDetailsView()) {
+      plotAnxiety(lastSessions);
+      plotScatter(lastSessions);
+      plotQuality(lastSessions);
+      return;
+    }
+    if (activeCompareTab === "anxiety") plotAnxiety(lastSessions);
+    else if (activeCompareTab === "scatter") plotScatter(lastSessions);
+    else if (activeCompareTab === "quality") plotQuality(lastSessions);
+    else if (plotted.has(activeCompareTab)) Plotly.Plots.resize($("chart-" + activeCompareTab));
+  }
+
+  function render(data) {
+    const sessions = data.sessions || [];
+    lastSessions = sessions;
+    const counts = data.counts || {};
+    $("compare-counts").innerHTML =
+      '<span class="pill ok">' + (counts.ready || 0) + ' ready</span>' +
+      '<span class="pill info">' + (counts.needs_labels || 0) + ' need labels</span>' +
+      '<span class="pill warn">' + (counts.needs_review || 0) + ' need review</span>' +
+      '<span class="dim small">' + ND.escapeHtml(data.note || "") + '</span>';
+
+    if (!sessions.length) {
+      $("compare-empty").classList.remove("hidden");
+      $("compare-content").classList.add("hidden");
+      return;
+    }
+    $("compare-empty").classList.add("hidden");
+    $("compare-content").classList.remove("hidden");
+
+    // Table
+    const rows = sessions.map((s) => {
+      return "<tr>" +
+        '<td><b>' + ND.escapeHtml(s.alias) + '</b><div class="dim tiny">' + ND.escapeHtml((s.condition_order || "").replace("_", " → ") || "—") + '</div></td>' +
+        '<td class="num">' + cell(s.calm_anxiety_mean, 1) + '</td><td class="num">' + cell(s.stress_anxiety_mean, 1) + '</td>' +
+        '<td class="num">' + cell(s.calm_stai6_raw) + ' → ' + cell(s.stress_stai6_raw) + '</td>' +
+        '<td class="num">' + cell(s.calm_sam_arousal) + ' → ' + cell(s.stress_sam_arousal) + '</td>' +
+        '<td class="num">' + cell(s.calm_sam_valence) + ' → ' + cell(s.stress_sam_valence) + '</td>' +
+        '<td class="num">' + cell(s.calm_quality_good_pct, 0) + '% / ' + cell(s.stress_quality_good_pct, 0) + '%</td>' +
+        '<td class="num">' + cell(s.calm_duration_s ? s.calm_duration_s / 60 : null, 1) + ' / ' + cell(s.stress_duration_s ? s.stress_duration_s / 60 : null, 1) + ' min</td>' +
+      "</tr>";
+    }).join("");
+    $("compare-table").innerHTML = '<table class="table"><thead><tr><th>Session</th><th class="num">Calm anxiety</th><th class="num">Stress anxiety</th><th class="num">STAI-6 calm → stress</th><th class="num">SAM arousal</th><th class="num">SAM valence</th><th class="num">Quality calm / stress</th><th class="num">Duration calm / stress</th></tr></thead><tbody>' + rows + '</tbody></table>';
+
+    renderCharts();
+  }
+
+  document.querySelectorAll(".compare-tabs .stab-btn").forEach((btn) => {
+    btn.addEventListener("click", function () { setCompareTab(this.dataset.compareTab); });
+  });
+
+  let resizeTimer = null;
+  window.addEventListener("resize", function () {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      if (!lastSessions || !lastSessions.length) return;
+      renderCharts();
+    }, 200);
+  });
+
+  async function load() {
+    try {
+      const data = await ND.api("/api/compare");
+      render(data);
+    } catch (error) {
+      ND.toast(error.message, "error");
+    }
+  }
+  load();
+})();
+</script>
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Compare sessions</h1>
+    <div class="sub">Cross-session view of <b>Ready</b> sessions only: EEG anxiety by condition, self-report change, and data quality. Legacy/test data is never included.</div>
+  </div>
+  <div class="actions"><a class="btn ghost" href="/results">Model Results</a></div>
+</div>
+
+<div class="chip-row" id="compare-counts"></div>
+
+<div id="compare-empty" class="empty-state hidden">
+  <b>No Ready sessions yet.</b><br>
+  Open the <a href="/">Session Library</a>, label the calm and stress segments, complete the post-condition STAI-6 and SAM forms, and mark the session Ready.
+</div>
+
+<div id="compare-content" class="compare-content">
+  <div class="compare-tabs simple-only" role="tablist" aria-label="Compare views">
+    <button class="stab-btn active" type="button" data-compare-tab="anxiety">Paired anxiety</button>
+    <button class="stab-btn" type="button" data-compare-tab="scatter">Self-report vs EEG</button>
+    <button class="stab-btn" type="button" data-compare-tab="quality">Quality</button>
+    <button class="stab-btn" type="button" data-compare-tab="table">Table</button>
+  </div>
+  <div class="compare-panels">
+    <div class="card compare-panel active" data-compare-panel="anxiety"><div id="chart-anxiety" class="compare-chart"></div></div>
+    <div class="card compare-panel" data-compare-panel="scatter"><div id="chart-scatter" class="compare-chart"></div></div>
+    <div class="card compare-panel" data-compare-panel="quality"><div id="chart-quality" class="compare-chart"></div></div>
+    <div class="card compare-panel" data-compare-panel="table">
+      <h2>Session table</h2>
+      <div class="card-sub">Arrows show post-calm → post-stress. Anxiety values are means over the labelled segments.</div>
+      <div class="table-wrap" id="compare-table"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}

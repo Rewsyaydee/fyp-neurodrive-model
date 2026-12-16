@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NeuroDrive HUD</title>
+<style>
+    /* ------------------------------------------------------------------
+       Transparent HUD page rendered inside the always-on-top overlay.
+       Two layouts share the same data bindings:
+         data-mode="participant" -> compact driver-facing card
+         data-mode="researcher"  -> full metrics panel
+       ------------------------------------------------------------------ */
+    :root {
+        --panel: rgba(10, 2, 5, 0.78);
+        --panel-2: rgba(255, 255, 255, 0.05);
+        --line: rgba(255, 133, 162, 0.22);
+        --text: #ffe6ee;
+        --muted: rgba(255, 209, 220, 0.62);
+        --accent: #ff85a2;
+        --ok: #6ee7a8;
+        --warn: #ffd166;
+        --bad: #ff6b81;
+        --level: var(--muted);
+        --ring-bg: rgba(255, 255, 255, 0.10);
+        --radius: 18px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+        width: 100%;
+        height: 100%;
+        background: transparent !important;
+        overflow: hidden;
+        color: var(--text);
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+        -webkit-user-select: none;
+        user-select: none;
+        cursor: default;
+    }
+
+    .card {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+        overflow: hidden;
+    }
+
+    body[data-mode="hidden"] .card { display: none; }
+
+    /* -------------------------------------------------------------- */
+    /* Shared pieces                                                   */
+    /* -------------------------------------------------------------- */
+    .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--muted);
+        display: inline-block;
+        flex: 0 0 auto;
+    }
+    .dot.ok { background: var(--ok); box-shadow: 0 0 8px rgba(110, 231, 168, 0.7); }
+    .dot.warn { background: var(--warn); box-shadow: 0 0 8px rgba(255, 209, 102, 0.7); }
+    .dot.bad { background: var(--bad); box-shadow: 0 0 8px rgba(255, 107, 129, 0.7); }
+
+    .mono { font-variant-numeric: tabular-nums; }
+
+    .gauge {
+        position: relative;
+        flex: 0 0 auto;
+    }
+    .gauge svg { display: block; transform: rotate(-90deg); }
+    .gauge .track { stroke: var(--ring-bg); }
+    .gauge .fill {
+        stroke: var(--level);
+        stroke-linecap: round;
+        transition: stroke-dashoffset 0.35s ease, stroke 0.35s ease;
+        filter: drop-shadow(0 0 6px rgba(255, 133, 162, 0.35));
+    }
+    .gauge-inner {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+    }
+    .gauge-value {
+        font-size: 36px;
+        font-weight: 700;
+        line-height: 1;
+        letter-spacing: -0.5px;
+    }
+    .gauge-unit {
+        font-size: 10px;
+        letter-spacing: 1.2px;
+        color: var(--muted);
+        text-transform: uppercase;
+    }
+
+    .level-low { --level: var(--ok); }
+    .level-medium { --level: var(--warn); }
+    .level-high { --level: var(--bad); }
+    .level-none { --level: var(--muted); }
+
+    .label-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: var(--panel-2);
+        font-size: 11px;
+        letter-spacing: 0.8px;
+        text-transform: uppercase;
+        color: var(--muted);
+    }
+    .label-pill.level-low { color: var(--ok); border-color: rgba(110, 231, 168, 0.35); }
+    .label-pill.level-medium { color: var(--warn); border-color: rgba(255, 209, 102, 0.35); }
+    .label-pill.level-high { color: var(--bad); border-color: rgba(255, 107, 129, 0.4); }
+    .label-pill.level-none { color: var(--muted); }
+
+    /* -------------------------------------------------------------- */
+    /* Participant (compact) layout                                    */
+    /* -------------------------------------------------------------- */
+    .participant {
+        display: none;
+        height: 100%;
+        padding: 12px 14px;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 8px;
+    }
+    body[data-mode="participant"] .participant { display: flex; }
+    body[data-mode="researcher"] .participant { display: none; }
+
+    .p-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 10px;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+        color: var(--muted);
+    }
+    .p-head-left { display: flex; align-items: center; gap: 7px; }
+    .p-head .rec { color: var(--accent); font-weight: 600; }
+
+    .p-body {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        flex: 1 1 auto;
+        min-height: 0;
+    }
+    .participant .gauge { width: 118px; height: 118px; }
+    .participant .gauge-value { font-size: 34px; }
+
+    .p-info {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        min-width: 0;
+        flex: 1 1 auto;
+    }
+    .p-label { font-size: 19px; font-weight: 650; line-height: 1.05; }
+    .p-sub { font-size: 10px; color: var(--muted); letter-spacing: 0.4px; }
+    .p-spark { width: 100%; height: 30px; display: block; }
+
+    .p-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 10px;
+        color: var(--muted);
+        border-top: 1px solid rgba(255, 133, 162, 0.12);
+        padding-top: 7px;
+    }
+    .p-foot b { color: var(--text); font-weight: 600; }
+
+    /* -------------------------------------------------------------- */
+    /* Researcher layout                                              */
+    /* -------------------------------------------------------------- */
+    .researcher {
+        display: none;
+        height: 100%;
+        padding: 14px;
+        flex-direction: column;
+        gap: 10px;
+        overflow: hidden;
+    }
+    body[data-mode="researcher"] .researcher { display: flex; }
+
+    .r-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 10px;
+    }
+    .r-title { min-width: 0; }
+    .r-session {
+        font-size: 15px;
+        font-weight: 650;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .r-sub {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 3px;
+        font-size: 10px;
+        color: var(--muted);
+        letter-spacing: 0.4px;
+    }
+    .r-rec {
+        text-align: right;
+        flex: 0 0 auto;
+    }
+    .r-rec .time { font-size: 18px; font-weight: 700; letter-spacing: 0.5px; }
+    .r-rec .cap { font-size: 9px; color: var(--muted); letter-spacing: 1px; text-transform: uppercase; }
+
+    .r-anxiety {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 8px 10px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--panel-2);
+    }
+    .researcher .gauge { width: 96px; height: 96px; }
+    .researcher .gauge-value { font-size: 28px; }
+    .r-anxiety-info { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    .r-anxiety-label { font-size: 16px; font-weight: 650; }
+    .r-method {
+        font-size: 9px;
+        color: var(--muted);
+        line-height: 1.35;
+        max-height: 24px;
+        overflow: hidden;
+    }
+
+    .r-spark-wrap {
+        border: 1px solid rgba(255, 133, 162, 0.14);
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.025);
+        padding: 6px 8px 4px;
+    }
+    .r-spark-head {
+        display: flex;
+        justify-content: space-between;
+        font-size: 9px;
+        color: var(--muted);
+        letter-spacing: 1px;
+        text-transform: uppercase;
+    }
+    #sparkResearcher { width: 100%; height: 44px; display: block; }
+
+    .r-section-title {
+        font-size: 9px;
+        letter-spacing: 1.4px;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin-bottom: 5px;
+    }
+
+    .bands { display: flex; flex-direction: column; gap: 5px; }
+    .band {
+        display: grid;
+        grid-template-columns: 46px 1fr 44px;
+        align-items: center;
+        gap: 8px;
+        font-size: 10px;
+    }
+    .band-name { color: var(--muted); text-transform: capitalize; }
+    .band-track {
+        height: 5px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.08);
+        overflow: hidden;
+    }
+    .band-fill {
+        height: 100%;
+        width: 0%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, rgba(255, 133, 162, 0.55), var(--accent));
+        transition: width 0.35s ease;
+    }
+    .band-value { text-align: right; font-variant-numeric: tabular-nums; }
+
+    .stats {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 6px;
+    }
+    .stat {
+        border: 1px solid rgba(255, 133, 162, 0.14);
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.025);
+        padding: 6px;
+        text-align: center;
+    }
+    .stat-value { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .stat-name { font-size: 8px; letter-spacing: 0.8px; text-transform: uppercase; color: var(--muted); margin-top: 2px; }
+
+    .channels {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 6px;
+        margin-top: 6px;
+    }
+    .ch {
+        border: 1px solid rgba(255, 133, 162, 0.14);
+        border-radius: 8px;
+        padding: 4px 6px;
+        font-size: 9px;
+        display: flex;
+        justify-content: space-between;
+        gap: 4px;
+        color: var(--muted);
+    }
+    .ch .state { font-weight: 650; }
+    .ch .state.ok { color: var(--ok); }
+    .ch .state.warn { color: var(--warn); }
+    .ch .state.bad { color: var(--bad); }
+
+    .segment-box {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        border: 1px dashed rgba(255, 133, 162, 0.3);
+        border-radius: 10px;
+        padding: 7px 9px;
+        font-size: 11px;
+    }
+    .segment-box.idle { border-color: rgba(255, 255, 255, 0.12); color: var(--muted); }
+    .segment-name { font-weight: 650; color: var(--text); }
+    .segment-box.idle .segment-name { color: var(--muted); }
+    .segment-time { font-variant-numeric: tabular-nums; color: var(--muted); }
+
+    .marker-list {
+        list-style: none;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        font-size: 9.5px;
+        color: var(--muted);
+    }
+    .marker-list li {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        white-space: nowrap;
+        overflow: hidden;
+    }
+    .marker-list .m-name {
+        color: var(--text);
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .marker-list .m-time { font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+
+    .r-foot {
+        margin-top: auto;
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 8.5px;
+        color: rgba(255, 209, 220, 0.42);
+        letter-spacing: 0.3px;
+        border-top: 1px solid rgba(255, 133, 162, 0.12);
+        padding-top: 6px;
+    }
+
+    /* -------------------------------------------------------------- */
+    /* Toast                                                           */
+    /* -------------------------------------------------------------- */
+    #toast {
+        position: fixed;
+        left: 50%;
+        bottom: 12px;
+        transform: translateX(-50%) translateY(6px);
+        max-width: 92%;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: rgba(20, 4, 10, 0.94);
+        border: 1px solid var(--line);
+        color: var(--text);
+        font-size: 10.5px;
+        letter-spacing: 0.3px;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.18s ease, transform 0.18s ease;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    #toast.error { border-color: rgba(255, 107, 129, 0.55); color: #ffc2cb; }
+</style>
+</head>
+<body data-mode="participant">
+
+<div class="card">
+    <!-- ============================ PARTICIPANT ============================ -->
+    <section class="participant" aria-label="Participant anxiety HUD">
+        <div class="p-head">
+            <span class="p-head-left"><span class="dot" id="pDot"></span><span id="pStatus">IDLE</span></span>
+            <span class="rec mono" id="pRec">REC 00:00</span>
+        </div>
+
+        <div class="p-body">
+            <div class="gauge level-none" id="pGauge">
+                <svg width="118" height="118" viewBox="0 0 120 120" aria-hidden="true">
+                    <circle class="track" cx="60" cy="60" r="52" fill="none" stroke-width="8"></circle>
+                    <circle class="fill" id="pRing" cx="60" cy="60" r="52" fill="none" stroke-width="8"
+                            stroke-dasharray="326.726" stroke-dashoffset="326.726"></circle>
+                </svg>
+                <div class="gauge-inner">
+                    <div class="gauge-value mono" id="pValue">--</div>
+                    <div class="gauge-unit">0-100</div>
+                </div>
+            </div>
+
+            <div class="p-info">
+                <div class="p-label" id="pLabel">Awaiting signal</div>
+                <div class="p-sub" id="pHint">Muse EEG &middot; qEEG estimate</div>
+                <canvas class="p-spark" id="sparkParticipant" width="240" height="60"></canvas>
+            </div>
+        </div>
+
+        <div class="p-foot">
+            <span>&theta;/&beta; <b id="pTbr" class="mono">--</b></span>
+            <span>QUALITY <b id="pQuality" class="mono">--</b></span>
+            <span id="pSegment">NO SEGMENT</span>
+        </div>
+    </section>
+
+    <!-- ============================ RESEARCHER ============================= -->
+    <section class="researcher" aria-label="Researcher metrics panel">
+        <div class="r-head">
+            <div class="r-title">
+                <div class="r-session" id="rSession">No active session</div>
+                <div class="r-sub"><span class="dot" id="rDot"></span><span id="rStream">Waiting for server</span></div>
+            </div>
+            <div class="r-rec">
+                <div class="time mono" id="rRec">00:00</div>
+                <div class="cap" id="rRecCap">idle</div>
+            </div>
+        </div>
+
+        <div class="r-anxiety">
+            <div class="gauge level-none" id="rGauge">
+                <svg width="96" height="96" viewBox="0 0 120 120" aria-hidden="true">
+                    <circle class="track" cx="60" cy="60" r="52" fill="none" stroke-width="9"></circle>
+                    <circle class="fill" id="rRing" cx="60" cy="60" r="52" fill="none" stroke-width="9"
+                            stroke-dasharray="326.726" stroke-dashoffset="326.726"></circle>
+                </svg>
+                <div class="gauge-inner">
+                    <div class="gauge-value mono" id="rValue">--</div>
+                    <div class="gauge-unit">0-100</div>
+                </div>
+            </div>
+            <div class="r-anxiety-info">
+                <span class="label-pill level-none" id="rLabel">no signal</span>
+                <div class="r-method" id="rMethod">Theta/beta, alpha/sum and fast-wave dominance. Research heuristic, not clinical.</div>
+            </div>
+        </div>
+
+        <div class="r-spark-wrap">
+            <div class="r-spark-head"><span>Anxiety trend</span><span id="rSparkMeta">0 pts</span></div>
+            <canvas id="sparkResearcher" width="760" height="88"></canvas>
+        </div>
+
+        <div>
+            <div class="r-section-title">Band power (relative)</div>
+            <div class="bands">
+                <div class="band"><span class="band-name">delta</span><span class="band-track"><span class="band-fill" id="bDelta"></span></span><span class="band-value" id="vDelta">--</span></div>
+                <div class="band"><span class="band-name">theta</span><span class="band-track"><span class="band-fill" id="bTheta"></span></span><span class="band-value" id="vTheta">--</span></div>
+                <div class="band"><span class="band-name">alpha</span><span class="band-track"><span class="band-fill" id="bAlpha"></span></span><span class="band-value" id="vAlpha">--</span></div>
+                <div class="band"><span class="band-name">beta</span><span class="band-track"><span class="band-fill" id="bBeta"></span></span><span class="band-value" id="vBeta">--</span></div>
+                <div class="band"><span class="band-name">gamma</span><span class="band-track"><span class="band-fill" id="bGamma"></span></span><span class="band-value" id="vGamma">--</span></div>
+            </div>
+        </div>
+
+        <div>
+            <div class="stats">
+                <div class="stat"><div class="stat-value mono" id="sTbr">--</div><div class="stat-name">&theta;/&beta;</div></div>
+                <div class="stat"><div class="stat-value mono" id="sAlpha">--</div><div class="stat-name">&alpha;/sum</div></div>
+                <div class="stat"><div class="stat-value mono" id="sFast">--</div><div class="stat-name">fast</div></div>
+                <div class="stat"><div class="stat-value mono" id="sQuality">--</div><div class="stat-name">quality</div></div>
+            </div>
+            <div class="channels">
+                <div class="ch"><span>AF7</span><span class="state" id="chAF7">--</span></div>
+                <div class="ch"><span>AF8</span><span class="state" id="chAF8">--</span></div>
+                <div class="ch"><span>TP9</span><span class="state" id="chTP9">--</span></div>
+                <div class="ch"><span>TP10</span><span class="state" id="chTP10">--</span></div>
+            </div>
+        </div>
+
+        <div>
+            <div class="r-section-title">Segment</div>
+            <div class="segment-box idle" id="rSegmentBox">
+                <span class="segment-name" id="rSegmentName">No segment open</span>
+                <span class="segment-time mono" id="rSegmentTime">--:--</span>
+            </div>
+        </div>
+
+        <div>
+            <div class="r-section-title">Recent markers</div>
+            <ul class="marker-list" id="rMarkers">
+                <li><span class="m-name" style="color:var(--muted)">No markers yet</span><span class="m-time"></span></li>
+            </ul>
+        </div>
+
+        <div class="r-foot" style="flex-wrap:wrap; gap:4px 10px;">
+            <span>CTRL+ALT+1 participant</span>
+            <span>CTRL+ALT+2 researcher</span>
+            <span>CTRL+ALT+3 hidden</span>
+            <span>C calm &middot; X stress &middot; B baseline &middot; S segment &middot; M marker</span>
+        </div>
+    </section>
+</div>
+
+<div id="toast"></div>
+
+<script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+<script>
+(function () {
+    "use strict";
+
+    const CIRCUMFERENCE = 2 * Math.PI * 52;
+    const MAX_POINTS = 180;
+    const STALE_MS = 6000;
+
+    const state = {
+        mode: "participant",
+        latest: null,
+        metricsKey: "",
+        metricsAt: 0,
+        full: null,
+        stateAt: 0,
+        points: [],
+        markers: [],
+        socketConnected: false,
+        nodeOnline: false
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function num(value) {
+        const n = Number(value);
+        return Number.isFinite(n) ? n : null;
+    }
+
+    function fmt(value, digits) {
+        const n = num(value);
+        return n === null ? "--" : n.toFixed(digits);
+    }
+
+    function clamp(value, low, high) {
+        return Math.max(low, Math.min(high, value));
+    }
+
+    function mmss(seconds) {
+        const total = Math.max(0, Math.floor(seconds || 0));
+        const m = Math.floor(total / 60);
+        const s = total % 60;
+        return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+    }
+
+    function clock(iso) {
+        if (!iso) return "";
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return "";
+        return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+    }
+
+    function levelOf(label) {
+        const text = String(label || "").toLowerCase();
+        if (text === "low") return "low";
+        if (text === "medium") return "medium";
+        if (text === "high") return "high";
+        return "none";
+    }
+
+    function setLevel(el, level) {
+        el.classList.remove("level-low", "level-medium", "level-high", "level-none");
+        el.classList.add("level-" + level);
+    }
+
+    function isStale() {
+        const data = state.latest;
+        if (!data) return true;
+        const stamp = Date.parse(data.timestamp_iso || "");
+        if (Number.isFinite(stamp)) {
+            return (Date.now() - stamp) > STALE_MS;
+        }
+        return (performance.now() - state.metricsAt) > STALE_MS;
+    }
+
+    // ------------------------------------------------------------------
+    // Public hooks used by tools/hud_overlay.py
+    // ------------------------------------------------------------------
+    window.setHudMode = function (mode) {
+        const next = (mode === "researcher" || mode === "hidden") ? mode : "participant";
+        state.mode = next;
+        document.body.dataset.mode = next;
+        if (next !== "hidden") {
+            // Canvas sizes change with the layout; redraw after reflow.
+            requestAnimationFrame(function () {
+                resizeCanvases();
+                drawSpark();
+            });
+        }
+    };
+
+    let toastTimer = null;
+    window.showToast = function (text, kind) {
+        const el = $("toast");
+        el.textContent = String(text || "");
+        el.classList.toggle("error", kind === "error");
+        el.classList.add("show");
+        if (toastTimer) window.clearTimeout(toastTimer);
+        toastTimer = window.setTimeout(function () { el.classList.remove("show"); }, 1800);
+    };
+
+    // ------------------------------------------------------------------
+    // Rendering
+    // ------------------------------------------------------------------
+    function renderMetrics() {
+        const data = state.latest;
+        const stale = isStale();
+
+        let score = null;
+        let label = "no signal";
+        let method = "";
+        if (data && !stale) {
+            score = num(data.anxiety);
+            label = data.anxiety_label || (score === null ? "no signal" : "calculating");
+            method = data.anxiety_method || "";
+        }
+        const level = score === null ? "none" : levelOf(label);
+        const pct = score === null ? 0 : clamp(score, 0, 100);
+
+        // Participant
+        setLevel($("pGauge"), level);
+        $("pValue").textContent = score === null ? "--" : score.toFixed(1);
+        $("pLabel").textContent = score === null ? "Awaiting signal" : String(label).charAt(0).toUpperCase() + String(label).slice(1);
+        $("pRing").style.strokeDashoffset = String(CIRCUMFERENCE * (1 - pct / 100));
+        $("pTbr").textContent = fmt(data && data.theta_beta_ratio, 2);
+        $("pQuality").textContent = (data && num(data.signal_quality) !== null) ? fmt(data.signal_quality, 0) + "/100" : "--";
+
+        // Researcher
+        setLevel($("rGauge"), level);
+        $("rValue").textContent = score === null ? "--" : score.toFixed(1);
+        $("rRing").style.strokeDashoffset = String(CIRCUMFERENCE * (1 - pct / 100));
+        const pill = $("rLabel");
+        pill.textContent = score === null ? "no signal" : label;
+        setLevel(pill, level);
+        if (method) $("rMethod").textContent = method;
+
+        const bands = ["delta", "theta", "alpha", "beta", "gamma"];
+        const names = { delta: "Delta", theta: "Theta", alpha: "Alpha", beta: "Beta", gamma: "Gamma" };
+        bands.forEach(function (band) {
+            const value = data ? num(data[band]) : null;
+            $("v" + names[band]).textContent = value === null ? "--" : value.toFixed(1) + "%";
+            $("b" + names[band]).style.width = value === null ? "0%" : clamp(value, 0, 100) + "%";
+        });
+
+        $("sTbr").textContent = fmt(data && data.theta_beta_ratio, 2);
+        $("sAlpha").textContent = fmt(data && data.alpha_sum_ratio, 3);
+        $("sFast").textContent = fmt(data && data.high_freq_ratio, 2);
+        $("sQuality").textContent = (data && num(data.signal_quality) !== null) ? fmt(data.signal_quality, 0) : "--";
+
+        const channelQuality = (data && data.channel_quality) || {};
+        ["AF7", "AF8", "TP9", "TP10"].forEach(function (channel) {
+            const el = $("ch" + channel);
+            const value = num(channelQuality[channel]);
+            if (value === null) {
+                el.textContent = "N/A";
+                el.className = "state bad";
+            } else if (value >= 70) {
+                el.textContent = "OK";
+                el.className = "state ok";
+            } else if (value >= 40) {
+                el.textContent = "CHECK";
+                el.className = "state warn";
+            } else {
+                el.textContent = "BAD";
+                el.className = "state bad";
+            }
+        });
+
+        const segment = state.full && state.full.segment;
+        const protocol = state.full && state.full.protocol;
+        const protocolActive = Boolean(
+            protocol && protocol.enabled && protocol.stage_id &&
+            ["running", "paused", "completed"].includes(protocol.state)
+        );
+        if (segment && segment.active) {
+            $("pSegment").textContent = String(segment.condition || "SEGMENT") + " " + mmss(segment.elapsed_s || 0);
+        } else if (protocolActive) {
+            const remaining = protocol.state === "paused" ? "PAUSED" : mmss(protocol.stage_remaining_s || 0);
+            $("pSegment").textContent = String(protocol.segment_label || protocol.stage_id) + " " + remaining;
+        } else {
+            $("pSegment").textContent = "NO SEGMENT";
+        }
+    }
+
+    function renderSession() {
+        const full = state.full;
+        const session = (full && full.session) || {};
+        const stream = (full && full.stream) || {};
+        const active = Boolean(session.active);
+
+        $("pStatus").textContent = active ? "LIVE" : "IDLE";
+        $("pDot").className = "dot " + (!state.socketConnected ? "bad" : (active ? "ok" : ""));
+        $("pRec").textContent = active ? "REC " + mmss(session.duration_s || 0) : "REC 00:00";
+
+        $("rSession").textContent = session.display_name || session.id || "No active session";
+        $("rRec").textContent = active ? mmss(session.duration_s || 0) : "00:00";
+        $("rRecCap").textContent = active ? "recording" : "idle";
+
+        const streamText = stream.connected
+            ? "EEG " + (stream.name || "stream") + " - " + fmt(stream.sample_rate, 0) + " Hz"
+            : (stream.status ? String(stream.status).toUpperCase() : "waiting for EEG");
+        $("rStream").textContent = streamText;
+        $("rDot").className = "dot " + (stream.connected ? "ok" : (active ? "warn" : "bad"));
+
+        const segment = full && full.segment;
+        const protocol = full && full.protocol;
+        const protocolActive = Boolean(
+            protocol && protocol.enabled && protocol.stage_id &&
+            ["running", "paused", "completed"].includes(protocol.state)
+        );
+        const box = $("rSegmentBox");
+        const manualActive = Boolean(segment && segment.active);
+        box.classList.toggle("idle", !manualActive && !protocolActive);
+        if (manualActive) {
+            $("rSegmentName").textContent = String(segment.condition || "SEGMENT") + (segment.label ? " - " + segment.label : "");
+            $("rSegmentTime").textContent = mmss(segment.elapsed_s || 0);
+        } else if (protocolActive) {
+            const promptLine = String(protocol.prompt || "").split("\n")[0].slice(0, 42);
+            $("rSegmentName").textContent = String(protocol.segment_label || protocol.stage_id) + (promptLine ? " - " + promptLine : "");
+            $("rSegmentTime").textContent = protocol.state === "paused" ? "PAUSED" : mmss(protocol.stage_remaining_s || 0);
+        } else {
+            $("rSegmentName").textContent = "No segment open";
+            $("rSegmentTime").textContent = "--:--";
+        }
+
+        const list = $("rMarkers");
+        const markers = (full && full.recent_markers) || state.markers;
+        if (!markers || !markers.length) {
+            list.innerHTML = '<li><span class="m-name" style="color:var(--muted)">No markers yet</span><span class="m-time"></span></li>';
+        } else {
+            list.innerHTML = markers.slice(-4).reverse().map(function (m) {
+                const name = String(m.marker || "").replace(/_/g, " ");
+                return '<li><span class="m-name">' + escapeHtml(name) + '</span><span class="m-time">' + escapeHtml(clock(m.host_time_iso)) + '</span></li>';
+            }).join("");
+        }
+    }
+
+    function escapeHtml(text) {
+        return String(text)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+    }
+
+    // ------------------------------------------------------------------
+    // Data application
+    // ------------------------------------------------------------------
+    function pushPoint(value) {
+        if (value === null) return;
+        state.points.push(value);
+        if (state.points.length > MAX_POINTS) state.points.shift();
+        drawSpark();
+    }
+
+    function applyMetrics(data, live) {
+        if (!data) return;
+        const key = String(data.sequence) + "|" + String(data.timestamp_iso || "");
+        if (live || key !== state.metricsKey) {
+            state.metricsKey = key;
+            state.latest = data;
+            state.metricsAt = performance.now();
+            pushPoint(num(data.anxiety));
+        }
+        renderMetrics();
+    }
+
+    function applyFullState(data) {
+        if (!data) return;
+        state.full = data;
+        state.stateAt = performance.now();
+        state.nodeOnline = true;
+        if (data.latest) applyMetrics(data.latest, false);
+        renderSession();
+        renderMetrics();
+    }
+
+    function pushMarker(event) {
+        if (!event) return;
+        state.markers.push(event);
+        if (state.markers.length > 25) state.markers.shift();
+        if (state.full) state.full.recent_markers = state.markers.slice();
+        renderSession();
+    }
+
+    // ------------------------------------------------------------------
+    // Timers
+    // ------------------------------------------------------------------
+    let lastTick = performance.now();
+    function tick() {
+        const now = performance.now();
+        const dt = (now - lastTick) / 1000;
+        lastTick = now;
+        const full = state.full;
+        if (full && full.session) {
+            if (full.session.active) {
+                full.session.duration_s = (full.session.duration_s || 0) + dt;
+            }
+            if (full.segment && full.segment.active) {
+                full.segment.elapsed_s = (full.segment.elapsed_s || 0) + dt;
+            }
+            $("pRec").textContent = full.session.active ? "REC " + mmss(full.session.duration_s || 0) : "REC 00:00";
+            $("rRec").textContent = full.session.active ? mmss(full.session.duration_s || 0) : "00:00";
+            $("pSegment").textContent = full.segment && full.segment.active
+                ? String(full.segment.condition || "SEGMENT") + " " + mmss(full.segment.elapsed_s || 0)
+                : "NO SEGMENT";
+            $("rSegmentTime").textContent = full.segment && full.segment.active ? mmss(full.segment.elapsed_s || 0) : "--:--";
+        }
+        if (isStale()) {
+            renderMetrics();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Sparkline
+    // ------------------------------------------------------------------
+    function resizeCanvases() {
+        ["sparkParticipant", "sparkResearcher"].forEach(function (id) {
+            const canvas = $(id);
+            if (!canvas || !canvas.clientWidth) return;
+            const dpr = window.devicePixelRatio || 1;
+            const width = Math.round(canvas.clientWidth * dpr);
+            const height = Math.round(canvas.clientHeight * dpr);
+            if (canvas.width !== width || canvas.height !== height) {
+                canvas.width = width;
+                canvas.height = height;
+            }
+        });
+    }
+
+    function drawSpark() {
+        const id = state.mode === "researcher" ? "sparkResearcher" : "sparkParticipant";
+        const canvas = $(id);
+        if (!canvas || !canvas.clientWidth) return;
+        const ctx = canvas.getContext("2d");
+        const w = canvas.width;
+        const h = canvas.height;
+        ctx.clearRect(0, 0, w, h);
+        const points = state.points;
+        $("rSparkMeta").textContent = points.length + " pts";
+        if (points.length < 2) return;
+
+        const pad = 3;
+        const usableW = w - pad * 2;
+        const usableH = h - pad * 2;
+        const step = usableW / (MAX_POINTS - 1);
+        const start = MAX_POINTS - points.length;
+        ctx.beginPath();
+        points.forEach(function (value, index) {
+            const x = pad + (start + index) * step;
+            const y = pad + usableH * (1 - clamp(value, 0, 100) / 100);
+            if (index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = "rgba(255, 133, 162, 0.9)";
+        ctx.lineWidth = Math.max(1.5, (window.devicePixelRatio || 1) * 1.4);
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.stroke();
+
+        const last = points[points.length - 1];
+        const x = pad + (MAX_POINTS - 1) * step;
+        const y = pad + usableH * (1 - clamp(last, 0, 100) / 100);
+        ctx.beginPath();
+        ctx.arc(x, y, Math.max(2, (window.devicePixelRatio || 1) * 2), 0, Math.PI * 2);
+        ctx.fillStyle = "#ff85a2";
+        ctx.fill();
+    }
+
+    // ------------------------------------------------------------------
+    // Transport: Socket.IO with HTTP polling fallback
+    // ------------------------------------------------------------------
+    async function fetchState() {
+        try {
+            const response = await fetch("/api/state", { cache: "no-store" });
+            if (!response.ok) throw new Error("HTTP " + response.status);
+            applyFullState(await response.json());
+        } catch (error) {
+            state.nodeOnline = false;
+            $("rStream").textContent = "NeuroDrive server offline";
+            $("rDot").className = "dot bad";
+            $("pDot").className = "dot bad";
+            $("pStatus").textContent = "OFFLINE";
+        }
+    }
+
+    function startPolling() {
+        if (startPolling.started) return;
+        startPolling.started = true;
+        fetchState();
+        window.setInterval(fetchState, 750);
+    }
+
+    function startSocket() {
+        if (!window.io) {
+            startPolling();
+            return;
+        }
+        const socket = window.io({ transports: ["websocket", "polling"] });
+        socket.on("connect", function () {
+            state.socketConnected = true;
+            fetchState();
+        });
+        socket.on("disconnect", function () {
+            state.socketConnected = false;
+            startPolling();
+        });
+        socket.on("connect_error", function () {
+            state.socketConnected = false;
+            startPolling();
+        });
+        socket.on("state_update", applyFullState);
+        socket.on("metrics_update", function (data) { applyMetrics(data, true); });
+        socket.on("marker_update", pushMarker);
+    }
+
+    // ------------------------------------------------------------------
+    // Boot
+    // ------------------------------------------------------------------
+    const params = new URLSearchParams(window.location.search);
+    const initialMode = params.get("mode");
+    window.setHudMode(initialMode === "researcher" ? "researcher" : "participant");
+
+    window.addEventListener("resize", function () {
+        resizeCanvases();
+        drawSpark();
+    });
+
+    resizeCanvases();
+    renderSession();
+    renderMetrics();
+    drawSpark();
+
+    window.setInterval(tick, 250);
+    window.setInterval(fetchState, 5000);
+
+    startSocket();
+})();
+</script>
+</body>
+</html>

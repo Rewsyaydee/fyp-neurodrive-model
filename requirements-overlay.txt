@@ -1,0 +1,10 @@
+# Optional runtime for the NeuroDrive in-game HUD (City Car Driving 2.0).
+#
+# The game itself is NOT modified. These packages only power the transparent
+# overlay window (PySide6/QtWebEngine) and the wheel event bridge (pygame).
+#
+# Install once into the project venv:
+#   .venv\Scripts\python.exe -m pip install -r requirements-overlay.txt
+
+PySide6>=6.7,<7
+pygame>=2.5,<3

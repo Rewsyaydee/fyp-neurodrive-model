@@ -1,0 +1,37 @@
+{
+  "url": "http://127.0.0.1:5000",
+  "device": 0,
+  "rate_hz": 50,
+  "axes": {
+    "steering": 0,
+    "throttle": null,
+    "brake": null,
+    "clutch": 3
+  },
+  "pedals": {
+    "invert": "auto",
+    "clutch_invert": false
+  },
+  "steering_range_deg": 900.0,
+  "detector": {
+    "hard_brake_pct": 85,
+    "hard_brake_release_pct": 40,
+    "hard_brake_hold_ms": 150,
+    "steer_min_abs": 0.35,
+    "steer_neutral_abs": 0.15,
+    "steer_reversal_window_ms": 1200,
+    "throttle_high_pct": 55,
+    "throttle_drop_points": 40,
+    "throttle_drop_window_ms": 300
+  },
+  "cooldowns_ms": {
+    "hard_brake": 1500,
+    "steer_reversal": 1000,
+    "throttle_drop": 1500
+  },
+  "log_controls": true,
+  "controls_flush_s": 1.0,
+  "server_exit_grace_s": 30.0,
+  "post_markers": true,
+  "poll_interval_s": 1.5
+}

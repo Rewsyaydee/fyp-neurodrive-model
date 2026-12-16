@@ -1,0 +1,221 @@
+"""Tests for the review catalog, labels, aliases and questionnaires."""
+
+from __future__ import annotations
+
+import csv
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from neurodrive import questionnaires as q
+from neurodrive import session_catalog as sc
+
+
+def _write_csv(path: Path, header, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(header)
+        writer.writerows(rows)
+
+
+class QuestionnaireTests(unittest.TestCase):
+    def test_stai6_reverse_scoring(self):
+        result = q.score_stai6([1, 2, 3, 4, 1, 2])
+        self.assertTrue(result["complete"])
+        self.assertEqual(result["scored"], [4, 2, 3, 1, 4, 2])
+        self.assertEqual(result["raw"], 16)
+        self.assertAlmostEqual(result["normalized"], 53.33, places=2)
+
+    def test_stai6_incomplete(self):
+        result = q.score_stai6([1, 2, None, 4, 1, 2])
+        self.assertFalse(result["complete"])
+        self.assertIsNone(result["raw"])
+
+    def test_ssq_flag_and_total(self):
+        result = q.score_ssq([0, 1, 2, 0, 0, 0, 0, 0, 0, 3])
+        self.assertTrue(result["complete"])
+        self.assertEqual(result["total"], 6)
+        self.assertTrue(result["any_flag"])
+        self.assertEqual(result["flagged_items"], ["Headache", "Dizziness"])
+
+    def test_nasa_tlx_mean(self):
+        values = {"mental": 50, "physical": 50, "temporal": 50, "performance": 50, "effort": 50, "frustration": 50}
+        self.assertEqual(q.score_nasa_tlx(values)["mean"], 50.0)
+
+    def test_sam_validation(self):
+        self.assertTrue(q.score_sam({"valence": 5, "arousal": 9})["complete"])
+        self.assertFalse(q.score_sam({"valence": 10, "arousal": 0})["complete"])
+
+    def test_required_completeness(self):
+        questionnaires = {
+            "post_calm": {"stai6": [1, 1, 1, 1, 1, 1], "sam": {"valence": 7, "arousal": 4}},
+            "post_stress": {"stai6": [3, 3, 3, 3, 3, 3], "sam": {"valence": 3, "arousal": 8}},
+        }
+        self.assertTrue(q.required_completeness(questionnaires)["complete"])
+        del questionnaires["post_stress"]["stai6"]
+        result = q.required_completeness(questionnaires)
+        self.assertFalse(result["complete"])
+        self.assertIn("post_stress:stai6", result["missing"])
+
+
+class CatalogTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.data_dir = Path(self.tmp.name) / "data"
+        self.raw = self.data_dir / "raw"
+        self.labels = self.data_dir / "labels"
+        self.raw.mkdir(parents=True)
+        self.taxonomy = sc.load_taxonomy()
+        self._make_session("S01")
+        self._make_session("S02", started="2026-01-02T10:00:00", ended="2026-01-02T10:15:00")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _make_session(self, sid: str, started="2026-01-01T10:00:00", ended="2026-01-01T10:15:00"):
+        start_lsl = 1000.0
+        (self.raw / f"{sid}_session.json").write_text(
+            json.dumps(
+                {
+                    "session": {
+                        "id": sid,
+                        "display_name": sid,
+                        "started_at": started,
+                        "ended_at": ended,
+                        "active": False,
+                    },
+                    "stream": {"name": "Muse-Test", "connected": True},
+                    "counts": {"samples": 1000, "features": 900, "markers": 2},
+                    "segments": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+        header = [
+            "sequence", "timestamp_lsl_s", "timestamp_iso", "delta", "theta", "alpha", "beta", "gamma",
+            "theta_beta_ratio", "alpha_sum_ratio", "high_freq_ratio", "anxiety", "anxiety_label",
+            "anxiety_method", "signal_quality", "bad_channels", "heart_rate",
+            "heart_rate_available", "stream_name", "sample_rate", "channel_quality",
+        ]
+        rows = []
+        for index in range(900):
+            rows.append(
+                [
+                    index, f"{start_lsl + index:.3f}", "2026-01-01T10:00:00", 10, 20, 20, 30, 20,
+                    1.5, 0.2, 0.6, 50.0, "medium", "test", 90.0, "", 0, 0, "Muse-Test", 256.0, "{}",
+                ]
+            )
+        _write_csv(self.raw / f"{sid}_features.csv", header, rows)
+        _write_csv(
+            self.raw / f"{sid}_markers.csv",
+            ["event_index", "marker", "label", "lsl_time_s", "host_time_iso", "source", "session_id"],
+            [
+                [0, "SESSION_START", "session", start_lsl, started, "DASHBOARD", sid],
+                [1, "SESSION_END", "session", start_lsl + 900, ended, "DASHBOARD", sid],
+            ],
+        )
+        _write_csv(
+            self.raw / f"{sid}_telemetry.csv",
+            ["timestamp_lsl_s", "host_time_iso", "session_id", "source", "steering_raw", "steering_deg_est",
+             "throttle_raw", "throttle_pct", "brake_raw", "brake_pct", "clutch_raw", "clutch_pct", "buttons"],
+            [[start_lsl + i, started, sid, "G29", 0.0, 0.0, 0.0, 20.0, 0.0, 0.0, 0.0, 0.0, ""] for i in range(10)],
+        )
+        _write_csv(
+            self.raw / f"{sid}_game_events.csv",
+            ["timestamp_lsl_s", "host_time_iso", "session_id", "segment_id", "event_type", "steer_raw",
+             "steer_deg_est", "throttle_raw", "throttle_pct", "brake_raw", "brake_pct", "gap_ms", "api_status", "note"],
+            [[start_lsl + 100, started, sid, "", "HARD_BRAKE", 0, 0, 0, 0, 0.9, 95, "", 200, "test"]],
+        )
+
+    def _labels_payload(self, start_lsl=1000.0):
+        return {
+            "condition_order": "CALM_STRESS",
+            "include": True,
+            "exclude_reason": "",
+            "session_tags": ["calm_traffic", "rain"],
+            "notes": "test session",
+            "segments": [
+                {"id": "seg-calm", "start_lsl_s": start_lsl, "end_lsl_s": start_lsl + 360, "condition": "CALM",
+                 "tags": ["calm_traffic"], "feeling": "calm", "notes": "", "source": "manual"},
+                {"id": "seg-stress", "start_lsl_s": start_lsl + 420, "end_lsl_s": start_lsl + 780, "condition": "STRESS",
+                 "tags": ["heavy_traffic", "rain"], "feeling": "anxious", "notes": "", "source": "manual"},
+            ],
+            "questionnaires": {
+                "post_calm": {"stai6": [1, 1, 1, 1, 1, 1], "sam": {"valence": 7, "arousal": 4}},
+                "post_stress": {"stai6": [3, 3, 3, 3, 3, 3], "sam": {"valence": 3, "arousal": 8}},
+            },
+        }
+
+    def test_segments_from_markers_unclosed(self):
+        markers = [
+            {"marker": "CALM_START", "lsl_time_s": 10.0},
+            {"marker": "CALM_END", "lsl_time_s": 70.0},
+            {"marker": "STRESS_START", "lsl_time_s": 80.0},
+        ]
+        segments, unclosed = sc.segments_from_markers(markers, 0.0, self.taxonomy)
+        self.assertEqual(len(segments), 1)
+        self.assertEqual(segments[0]["condition"], "CALM")
+        self.assertEqual(len(unclosed), 1)
+        self.assertEqual(unclosed[0]["marker"], "STRESS_START")
+
+    def test_validate_overlap_and_unknown_condition(self):
+        payload = self._labels_payload()
+        payload["segments"][1]["start_lsl_s"] = 1300.0
+        cleaned, errors = sc.validate_label_payload(payload, self.taxonomy)
+        self.assertTrue(any("overlap" in error for error in errors))
+        payload = self._labels_payload()
+        payload["segments"][0]["condition"] = "NOPE"
+        _, errors = sc.validate_label_payload(payload, self.taxonomy)
+        self.assertTrue(any("unknown condition" in error for error in errors))
+
+    def test_manifest_ready_flow_and_aliases(self):
+        manifest = sc.build_manifest(data_dir=self.data_dir, write=True)
+        self.assertEqual(len(manifest["sessions"]), 2)
+        self.assertTrue(all(item["status"] == "needs_labels" for item in manifest["sessions"]))
+        first_alias = manifest["sessions"][0]["alias"]
+        self.assertRegex(first_alias, r"^P\d{2}$")
+
+        cleaned, errors = sc.save_labels("S01", self._labels_payload(), self.taxonomy, labels_dir=self.labels)
+        self.assertEqual(errors, [])
+        self.assertIsNotNone(cleaned)
+        manifest = sc.build_manifest(data_dir=self.data_dir, write=True)
+        s01 = next(item for item in manifest["sessions"] if item["id"] == "S01")
+        self.assertEqual(s01["status"], "ready")
+        self.assertEqual(s01["conditions"]["CALM"], 360.0)
+        self.assertEqual(s01["conditions"]["STRESS"], 360.0)
+        self.assertTrue(s01["questionnaire_complete"])
+        self.assertIn("heavy_traffic", s01["tags"])
+        self.assertTrue((self.data_dir / "metadata" / "session_manifest.csv").exists())
+
+        # label alias update + uniqueness validation
+        payload = self._labels_payload()
+        payload["alias"] = "P99"
+        _, errors = sc.save_labels("S01", payload, self.taxonomy, labels_dir=self.labels)
+        self.assertEqual(errors, [])
+        self.assertEqual(sc.load_aliases(self.labels)["S01"], "P99")
+        payload["alias"] = "P02"  # used by S02 -> rejected
+        _, errors = sc.save_labels("S01", payload, self.taxonomy, labels_dir=self.labels)
+        self.assertTrue(any("already used" in error for error in errors))
+
+    def test_excluded_and_empty_status(self):
+        payload = self._labels_payload()
+        payload["include"] = False
+        payload["exclude_reason"] = "test_session"
+        sc.save_labels("S01", payload, self.taxonomy, labels_dir=self.labels)
+        manifest = sc.build_manifest(data_dir=self.data_dir, write=False)
+        s01 = next(item for item in manifest["sessions"] if item["id"] == "S01")
+        self.assertEqual(s01["status"], "excluded")
+        # Remove features -> empty
+        (self.raw / "S02_features.csv").unlink()
+        meta = json.loads((self.raw / "S02_session.json").read_text(encoding="utf-8"))
+        meta["counts"]["samples"] = 0
+        (self.raw / "S02_session.json").write_text(json.dumps(meta), encoding="utf-8")
+        manifest = sc.build_manifest(data_dir=self.data_dir, write=False)
+        s02 = next(item for item in manifest["sessions"] if item["id"] == "S02")
+        self.assertEqual(s02["status"], "empty")
+
+
+if __name__ == "__main__":
+    unittest.main()

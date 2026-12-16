@@ -20,3 +20,21 @@ muse_connection.txt
 NUL_
 .DS_Store
 Thumbs.db
+
+# Study data and private participant information
+# Raw EEG, processed features, labels, and filled trackers must never be
+# committed to a public repository. Keep only synthetic fixtures in tests/.
+data/*.csv
+data/*.db
+data/raw/
+data/processed/
+data/labels/
+data/metadata/
+study/private/
+study/*_filled*
+study/*_completed*
+reports/*.pdf
+!reports/data_quality_report.md
+
+# Generated paper/build artifacts
+docs/paper/_build/

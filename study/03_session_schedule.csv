@@ -1,0 +1,21 @@
+slot_id,date,time,participant_id,condition_order,status,reminder_sent,data_quality,notes
+M01,DAY1,10:00,,Calm→Stress,Open,No,,Main slot
+M02,DAY1,11:30,,Stress→Calm,Open,No,,Main slot
+M03,DAY1,14:00,,Calm→Stress,Open,No,,Main slot
+B01,DAY1,15:30,,Stress→Calm,Backup,No,,On-call backup
+M04,DAY2,10:00,,Stress→Calm,Open,No,,Main slot
+M05,DAY2,11:30,,Calm→Stress,Open,No,,Main slot
+M06,DAY2,14:00,,Stress→Calm,Open,No,,Main slot
+B02,DAY2,15:30,,Calm→Stress,Backup,No,,On-call backup
+M07,DAY3,10:00,,Calm→Stress,Open,No,,Main slot
+M08,DAY3,11:30,,Stress→Calm,Open,No,,Main slot
+M09,DAY3,14:00,,Calm→Stress,Open,No,,Main slot
+B03,DAY3,15:30,,Stress→Calm,Backup,No,,On-call backup
+M10,DAY4,10:00,,Stress→Calm,Open,No,,Main slot
+M11,DAY4,11:30,,Calm→Stress,Open,No,,Main slot
+M12,DAY4,14:00,,Stress→Calm,Open,No,,Main slot
+B04,DAY4,15:30,,Calm→Stress,Backup,No,,On-call backup
+M13,DAY5,10:00,,Calm→Stress,Open,No,,Main slot
+M14,DAY5,11:30,,Stress→Calm,Open,No,,Main slot
+M15,DAY5,14:00,,Calm→Stress,Open,No,,Main slot
+B05,DAY5,15:30,,Stress→Calm,Backup,No,,On-call backup

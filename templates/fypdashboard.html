@@ -3,1035 +3,2555 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NEURODRIVE</title>
+    <title>NeuroDrive - Live EEG Monitor</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400;0,700;1,500&family=JetBrains+Mono:wght@300;500&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400;0,500;0,700;1,500&family=JetBrains+Mono:wght@300;500&display=swap" rel="stylesheet">
     <script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <style>
         :root {
-            --peony-light: #ffd1dc;
-            --peony-mid: #ff85a2;
-            --peony-deep: #7c0a2a;
-            --satin-sheen: rgba(255, 255, 255, 0.15);
-            --void: #0a0205;
-            --surface: rgba(255, 255, 255, 0.02);
-            --surface-strong: rgba(255, 255, 255, 0.05);
-            --header-line: rgba(255, 133, 162, 0.2);
-            --text-muted: rgba(255, 209, 220, 0.6);
-            --fluid-gradient: linear-gradient(135deg, #ff85a2 0%, #7c0a2a 100%);
+            --bg: #0a0205;
+            --bg-soft: #12050a;
+            --panel: rgba(255, 255, 255, 0.045);
+            --panel-strong: rgba(255, 255, 255, 0.075);
+            --line: rgba(255, 133, 162, 0.18);
+            --text: #ffe6ee;
+            --muted: rgba(255, 209, 220, 0.62);
+            --accent: #ff85a2;
+            --accent-deep: #7c0a2a;
+            --ok: #44ff9a;
+            --warn: #ffb84d;
+            --bad: #ff5f7a;
+            --blue: #7dd3fc;
+            --shadow: 0 18px 60px rgba(0, 0, 0, 0.28);
         }
 
         body.light-mode {
-            --peony-light: #32111a;
-            --peony-mid: #b72455;
-            --peony-deep: #7c0a2a;
-            --satin-sheen: rgba(124, 10, 42, 0.18);
-            --void: #fff7fa;
-            --surface: rgba(255, 255, 255, 0.72);
-            --surface-strong: rgba(255, 255, 255, 0.92);
-            --header-line: rgba(124, 10, 42, 0.16);
-            --text-muted: rgba(50, 17, 26, 0.62);
+            --bg: #fff7fa;
+            --bg-soft: #ffeef4;
+            --panel: rgba(255, 255, 255, 0.78);
+            --panel-strong: rgba(255, 255, 255, 0.96);
+            --line: rgba(124, 10, 42, 0.16);
+            --text: #32111a;
+            --muted: rgba(50, 17, 26, 0.6);
+            --accent: #c22d5b;
+            --accent-deep: #7c0a2a;
+            --shadow: 0 18px 50px rgba(124, 10, 42, 0.12);
         }
 
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            cursor: crosshair;
-        }
+        * { box-sizing: border-box; }
+
+        html, body { min-height: 100%; }
 
         body {
-            background-color: var(--void);
-            color: var(--peony-light);
-            font-family: 'Instrument Sans', sans-serif;
-            overflow-x: hidden;
-            overflow-y: auto;
-            min-height: 100vh;
-            height: auto;
-            width: 100vw;
+            margin: 0;
+            background:
+                radial-gradient(circle at 12% 0%, rgba(255, 133, 162, 0.13), transparent 32%),
+                radial-gradient(circle at 88% 4%, rgba(124, 10, 42, 0.2), transparent 36%),
+                var(--bg);
+            color: var(--text);
+            font-family: 'Instrument Sans', system-ui, sans-serif;
+            padding: 22px;
+            transition: background-color 0.25s ease, color 0.25s ease;
+        }
+
+        body.light-mode {
+            background:
+                radial-gradient(circle at 12% 0%, rgba(255, 133, 162, 0.2), transparent 32%),
+                radial-gradient(circle at 88% 4%, rgba(124, 10, 42, 0.08), transparent 36%),
+                var(--bg);
+        }
+
+        .shell { width: min(1500px, 100%); margin: 0 auto; }
+
+        .topbar {
             display: flex;
-            align-items: flex-start;
-            justify-content: center;
-            padding: 24px 0;
-            transition: background-color 0.3s ease, color 0.3s ease;
-        }
-
-        /* --- NEBULOUS BACKGROUND --- */
-        .nebulous-container {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            z-index: -1;
-            filter: blur(120px);
-            opacity: 0.6;
-            pointer-events: none;
-        }
-
-        .blob {
-            position: absolute;
-            width: 600px;
-            height: 600px;
-            background: radial-gradient(circle, var(--peony-mid) 0%, transparent 70%);
-            border-radius: 50%;
-            animation: drift 25s infinite alternate ease-in-out;
-        }
-
-        .blob:nth-child(2) {
-            background: radial-gradient(circle, var(--peony-deep) 0%, transparent 70%);
-            width: 800px;
-            height: 800px;
-            right: -100px;
-            top: -100px;
-            animation-duration: 35s;
-        }
-
-        @keyframes drift {
-            from { transform: translate(-10%, -10%) scale(1); }
-            to { transform: translate(20%, 20%) scale(1.2); }
-        }
-
-        /* --- LAYOUT STRUCTURE --- */
-        main {
-            width: 94vw;
-            min-height: calc(100vh - 48px);
-            height: auto;
-            display: grid;
-            grid-template-columns: 1fr 380px;
-            grid-template-rows: auto 1fr auto;
-            gap: 24px;
-            z-index: 1;
-        }
-
-        header {
-            grid-column: 1 / -1;
-            display: flex;
+            align-items: center;
             justify-content: space-between;
-            align-items: flex-end;
-            padding-bottom: 20px;
-            border-bottom: 1px solid var(--header-line);
+            gap: 18px;
+            padding: 4px 2px 18px;
+            border-bottom: 1px solid var(--line);
+        }
+
+        .brand { display: flex; align-items: center; gap: 12px; }
+
+        .logo {
+            width: 44px;
+            height: 44px;
+            border-radius: 14px;
+            display: grid;
+            place-items: center;
+            background: linear-gradient(135deg, var(--accent), var(--accent-deep));
+            color: #fff;
+            font-weight: 700;
+            font-size: 1.05rem;
+            box-shadow: 0 8px 24px rgba(255, 133, 162, 0.2);
         }
 
         .brand h1 {
-            font-weight: 700;
-            font-size: 0.8rem;
-            letter-spacing: 0.3em;
+            margin: 0;
+            font-size: 0.95rem;
+            letter-spacing: 0.18em;
             text-transform: uppercase;
-            color: var(--peony-mid);
         }
 
         .brand p {
+            margin: 2px 0 0;
+            color: var(--muted);
+            font-size: 0.72rem;
             font-family: 'JetBrains Mono', monospace;
-            font-size: 0.7rem;
-            color: var(--text-muted);
         }
 
-        .header-actions {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
+        .top-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
-        .theme-toggle {
-            width: 44px;
-            height: 44px;
-            border: 1px solid var(--satin-sheen);
-            border-radius: 50%;
-            background: var(--surface-strong);
-            color: var(--peony-light);
-            cursor: pointer;
+        .status-pill {
             display: inline-flex;
             align-items: center;
-            justify-content: center;
-            transition: all 0.3s ease;
+            gap: 8px;
+            padding: 8px 12px;
+            border: 1px solid var(--line);
+            border-radius: 999px;
+            background: var(--panel);
+            color: var(--muted);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.68rem;
+            white-space: nowrap;
         }
 
-        .theme-toggle:hover {
-            border-color: var(--peony-mid);
-            color: var(--peony-mid);
-            transform: translateY(-2px);
+        .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); flex: 0 0 auto; }
+        .dot.ok { background: var(--ok); }
+        .dot.warn { background: var(--warn); }
+        .dot.bad { background: var(--bad); }
+
+        .icon-btn {
+            width: 38px;
+            height: 38px;
+            border-radius: 12px;
+            border: 1px solid var(--line);
+            background: var(--panel);
+            color: var(--text);
+            cursor: pointer;
+            font-size: 1rem;
         }
 
-        .theme-toggle svg {
-            width: 18px;
-            height: 18px;
-            stroke: currentColor;
-            stroke-width: 2;
-            fill: none;
-            stroke-linecap: round;
-            stroke-linejoin: round;
+        .icon-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+        .intro {
+            margin: 16px 0;
+            padding: 13px 16px;
+            border: 1px solid var(--line);
+            border-radius: 16px;
+            background: var(--panel);
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 16px;
+            color: var(--muted);
+            font-size: 0.82rem;
+            line-height: 1.55;
         }
 
-        /* --- SATIN FLUIDITY CONTAINER --- */
-        .stage {
+        .intro strong { color: var(--text); }
+        .intro .intro-text { max-width: 1050px; }
+        .intro button {
+            border: 0;
+            background: transparent;
+            color: var(--accent);
+            font: inherit;
+            cursor: pointer;
+            white-space: nowrap;
+            padding: 2px 0;
+        }
+
+        .session-bar {
+            display: flex;
+            align-items: center;
+            gap: 18px;
+            flex-wrap: wrap;
+            padding: 12px 16px;
+            margin-bottom: 16px;
+            border: 1px solid var(--line);
+            border-radius: 16px;
+            background: linear-gradient(90deg, rgba(255, 133, 162, 0.09), transparent 65%), var(--panel);
+        }
+
+        .session-bar.hidden { display: none; }
+
+        .bar-item { display: flex; flex-direction: column; gap: 2px; min-width: 82px; }
+        .bar-label {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.58rem;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: var(--muted);
+        }
+        .bar-value { font-size: 0.88rem; font-weight: 600; }
+        .bar-value.mono { font-family: 'JetBrains Mono', monospace; font-weight: 500; }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(12, minmax(0, 1fr));
+            gap: 16px;
+            align-items: start;
+        }
+
+        .panel {
+            grid-column: span 4;
+            min-width: 0;
+            padding: 18px;
+            border: 1px solid var(--line);
+            border-radius: 20px;
+            background: var(--panel);
+            box-shadow: var(--shadow);
+        }
+
+        .panel.wide { grid-column: span 12; }
+
+        .panel-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 14px;
+        }
+
+        .panel-head h2 {
+            margin: 0;
+            font-size: 0.72rem;
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 500;
+            text-transform: uppercase;
+            letter-spacing: 0.13em;
+            color: var(--muted);
+        }
+
+        .badge {
+            padding: 4px 9px;
+            border-radius: 999px;
+            border: 1px solid var(--line);
+            color: var(--muted);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.6rem;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            white-space: nowrap;
+        }
+
+        .badge.ok { color: var(--ok); border-color: rgba(68, 255, 154, 0.3); background: rgba(68, 255, 154, 0.08); }
+        .badge.warn { color: var(--warn); border-color: rgba(255, 184, 77, 0.3); background: rgba(255, 184, 77, 0.08); }
+        .badge.bad { color: var(--bad); border-color: rgba(255, 95, 122, 0.3); background: rgba(255, 95, 122, 0.08); }
+
+        /* Session panel */
+        .session-name { font-size: 1.32rem; font-weight: 700; margin: 0 0 3px; overflow-wrap: anywhere; }
+        .session-meta { margin: 0; color: var(--muted); font-size: 0.76rem; line-height: 1.5; }
+        .session-meta span { font-family: 'JetBrains Mono', monospace; }
+
+        .session-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+
+        .btn {
+            border: 1px solid var(--line);
+            background: var(--panel-strong);
+            color: var(--text);
+            border-radius: 12px;
+            padding: 9px 13px;
+            font: inherit;
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+        }
+
+        .btn:hover:not(:disabled) { border-color: var(--accent); transform: translateY(-1px); }
+        .btn:disabled { opacity: 0.38; cursor: not-allowed; }
+        .btn.primary { background: linear-gradient(135deg, var(--accent), var(--accent-deep)); border-color: transparent; color: #fff; }
+        .btn.danger { color: var(--bad); border-color: rgba(255, 95, 122, 0.3); }
+        .btn.big { width: 100%; padding: 14px 16px; font-size: 0.9rem; border-radius: 14px; }
+        .btn.segment-active { background: linear-gradient(135deg, #ff5f7a, #7c0a2a); border-color: transparent; color: #fff; }
+
+        .segment-box {
+            margin-top: 14px;
+            padding-top: 14px;
+            border-top: 1px solid var(--line);
+        }
+
+        .field-row { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; }
+        .field-row label { color: var(--muted); font-size: 0.7rem; }
+        select, input, textarea {
+            width: 100%;
+            border: 1px solid var(--line);
+            background: var(--bg-soft);
+            color: var(--text);
+            border-radius: 10px;
+            padding: 10px 11px;
+            font: inherit;
+            font-size: 0.8rem;
+            outline: none;
+        }
+        select:focus, input:focus, textarea:focus { border-color: var(--accent); }
+        select { width: auto; min-width: 120px; }
+        textarea { min-height: 68px; resize: vertical; }
+
+        .segment-timer {
+            min-height: 18px;
+            margin-top: 9px;
+            color: var(--muted);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.68rem;
+            text-align: center;
+        }
+
+        .message {
+            min-height: 17px;
+            margin-top: 9px;
+            color: var(--muted);
+            font-size: 0.72rem;
+            line-height: 1.4;
+            overflow-wrap: anywhere;
+        }
+        .message.error { color: var(--bad); }
+        .message.ok { color: var(--ok); }
+
+        /* Anxiety */
+        .anxiety-wrap { display: flex; align-items: center; gap: 18px; }
+        .gauge {
+            --pct: 0;
+            width: 128px;
+            height: 128px;
+            flex: 0 0 auto;
+            border-radius: 50%;
+            background: conic-gradient(var(--accent) calc(var(--pct) * 1%), rgba(255, 255, 255, 0.08) 0);
+            display: grid;
+            place-items: center;
             position: relative;
-            background: var(--surface);
-            backdrop-filter: blur(10px);
-            border: 1px solid var(--satin-sheen);
-            border-radius: 40px;
+            transition: background 0.15s linear;
+        }
+        .gauge::after {
+            content: "";
+            position: absolute;
+            inset: 12px;
+            border-radius: 50%;
+            background: var(--bg);
+        }
+        .gauge-inner { position: relative; z-index: 1; text-align: center; }
+        .gauge-value { font-size: 2rem; font-weight: 700; line-height: 1; }
+        .gauge-unit { font-family: 'JetBrains Mono', monospace; font-size: 0.6rem; color: var(--muted); margin-top: 4px; }
+        .anxiety-copy { min-width: 0; }
+        .anxiety-label { font-size: 1.05rem; font-weight: 700; margin: 0 0 3px; text-transform: capitalize; }
+        .anxiety-method { margin: 0; color: var(--muted); font-size: 0.68rem; line-height: 1.45; }
+        .ratio-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 12px; }
+        .ratio { padding: 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.035); }
+        .ratio .k { color: var(--muted); font-family: 'JetBrains Mono', monospace; font-size: 0.56rem; text-transform: uppercase; letter-spacing: 0.06em; }
+        .ratio .v { margin-top: 2px; font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; }
+
+        /* Bands */
+        .band-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .band {
+            padding: 9px 10px;
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.035);
+            border: 1px solid transparent;
+        }
+        .band-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+        .band-name { font-family: 'JetBrains Mono', monospace; font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+        .band-value { font-family: 'JetBrains Mono', monospace; font-size: 0.82rem; }
+        .band-track { height: 4px; margin-top: 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
+        .band-fill { height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width 0.14s linear; }
+        .band.delta .band-fill { background: #7dd3fc; }
+        .band.theta .band-fill { background: #a78bfa; }
+        .band.alpha .band-fill { background: #44ff9a; }
+        .band.beta .band-fill { background: #ffb84d; }
+        .band.gamma .band-fill { background: #ff85a2; }
+        .band:last-child { grid-column: span 2; }
+
+        /* Health */
+        .metric-list { display: flex; flex-direction: column; gap: 7px; }
+        .metric-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.76rem; }
+        .metric-row .k { color: var(--muted); }
+        .metric-row .v { font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; text-align: right; }
+        .channel-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 12px; }
+        .channel {
+            display: flex; align-items: center; justify-content: space-between; gap: 6px;
+            padding: 7px 8px; border-radius: 9px; background: rgba(255, 255, 255, 0.035);
+            font-family: 'JetBrains Mono', monospace; font-size: 0.63rem;
+        }
+        .channel .state { color: var(--muted); }
+        .channel .state.ok { color: var(--ok); }
+        .channel .state.warn { color: var(--warn); }
+        .channel .state.bad { color: var(--bad); }
+
+        /* Lists */
+        .list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 7px; max-height: 215px; overflow: auto; }
+        .list li { padding: 8px 9px; border-radius: 10px; background: rgba(255, 255, 255, 0.035); font-size: 0.72rem; line-height: 1.4; }
+        .list .muted { color: var(--muted); }
+        .list .row { display: flex; justify-content: space-between; gap: 10px; }
+        .list .mono { font-family: 'JetBrains Mono', monospace; font-size: 0.62rem; color: var(--muted); }
+
+        /* Chart */
+        .chart-wrap { height: 170px; position: relative; }
+        #trendCanvas { width: 100%; height: 100%; display: block; }
+        .chart-empty {
+            position: absolute;
+            inset: 0;
+            display: grid;
+            place-items: center;
+            color: var(--muted);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.68rem;
+            pointer-events: none;
+        }
+        .chart-legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; color: var(--muted); font-family: 'JetBrains Mono', monospace; font-size: 0.6rem; }
+        .chart-legend i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; }
+
+        .footer {
+            margin-top: 18px;
+            padding: 12px 2px 4px;
+            border-top: 1px solid var(--line);
+            color: var(--muted);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.6rem;
+            display: flex;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        /* Modal */
+        dialog {
+            width: min(480px, calc(100vw - 32px));
+            border: 1px solid var(--line);
+            border-radius: 20px;
+            background: var(--bg-soft);
+            color: var(--text);
+            padding: 22px;
+            box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55);
+        }
+        dialog::backdrop { background: rgba(3, 0, 2, 0.72); backdrop-filter: blur(3px); }
+        dialog h2 { margin: 0 0 6px; font-size: 1.2rem; }
+        dialog p { margin: 0 0 16px; color: var(--muted); font-size: 0.78rem; line-height: 1.5; }
+        .form-field { margin-bottom: 11px; }
+        .form-field label { display: block; margin-bottom: 4px; color: var(--muted); font-size: 0.68rem; }
+        .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+        .modal-error { min-height: 17px; margin-top: 9px; color: var(--bad); font-size: 0.72rem; }
+
+        .hidden { display: none !important; }
+
+        @media (max-width: 1100px) {
+            .panel { grid-column: span 6; }
+            .panel.wide { grid-column: span 12; }
+        }
+
+        @media (max-width: 720px) {
+            body { padding: 12px; }
+            .topbar { align-items: flex-start; }
+            .panel { grid-column: span 12; }
+            .intro { flex-direction: column; }
+            .anxiety-wrap { flex-direction: column; align-items: flex-start; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            * { transition: none !important; animation: none !important; }
+        }
+
+        .pill-btn {
+            height: 38px;
+            padding: 0 14px;
+            border-radius: 999px;
+            border: 1px solid var(--line);
+            background: var(--panel);
+            color: var(--text);
+            cursor: pointer;
+            font: inherit;
+            font-size: 0.78rem;
+            font-weight: 600;
+            white-space: nowrap;
+            transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+        }
+        .pill-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+        .pill-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+        .focus-hint { display: none; }
+    </style>
+    <style id="focus-styles">
+        /* ============================================================
+           SIMPLE / FOCUS VIEW  (default)
+           Full-viewport, big-type, no page scrolling. The original
+           detailed layout is available via body.details-mode.
+           ============================================================ */
+        body:not(.details-mode) {
+            padding: 0;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        body:not(.details-mode) .shell {
+            width: 100%;
+            max-width: none;
+            height: 100vh;
+            margin: 0;
+            padding: 18px 24px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            overflow: hidden;
+        }
+
+        body:not(.details-mode) .topbar {
+            flex: 0 0 auto;
+            align-items: center;
+            gap: 14px;
+            padding: 0 2px 10px;
+        }
+
+        body:not(.details-mode) .brand { gap: 12px; }
+        body:not(.details-mode) .brand .logo {
+            width: 44px;
+            height: 44px;
+            border-radius: 13px;
+            font-size: 1.2rem;
+        }
+        body:not(.details-mode) .brand h1 {
+            font-size: 1.28rem;
+            letter-spacing: 0.2em;
+        }
+        body:not(.details-mode) .brand p { font-size: 0.74rem; margin-top: 3px; }
+
+        body:not(.details-mode) .top-actions { gap: 8px; flex-wrap: nowrap; }
+        body:not(.details-mode) .status-pill {
+            font-size: 0.82rem;
+            padding: 9px 13px;
+            gap: 8px;
+            font-family: 'Instrument Sans', system-ui, sans-serif;
+            font-weight: 600;
+            color: var(--text);
+        }
+        body:not(.details-mode) .status-pill .dot { width: 9px; height: 9px; }
+        body:not(.details-mode) .pill-btn {
+            height: auto;
+            padding: 10px 14px;
+            font-size: 0.84rem;
+        }
+        body:not(.details-mode) .top-actions .icon-btn {
+            width: auto;
+            height: auto;
+            padding: 10px 14px;
+            border-radius: 999px;
+            font-size: 0.84rem;
+            font-weight: 600;
+        }
+
+        body:not(.details-mode) .intro { display: none !important; }
+
+        body:not(.details-mode) .session-bar {
+            flex: 0 0 auto;
+            display: grid;
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+            gap: 12px;
+            margin: 0;
+            padding: 11px 18px;
+            border-radius: 16px;
+        }
+        body:not(.details-mode) .session-bar.hidden { display: none; }
+        body:not(.details-mode) .session-bar .bar-label {
+            font-size: 0.62rem;
+            letter-spacing: 0.15em;
+        }
+        body:not(.details-mode) .session-bar .bar-value {
+            font-size: 1.22rem;
+            font-weight: 700;
+            margin-top: 3px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        body:not(.details-mode) .grid {
+            flex: 1 1 auto;
+            min-height: 0;
+            grid-template-columns: minmax(260px, 0.92fr) minmax(0, 1.62fr) minmax(260px, 0.92fr);
+            grid-template-rows: 1.05fr 0.95fr 0.78fr;
+            grid-template-areas:
+                "session anxiety health"
+                "session bands   health"
+                "session trend   health";
+            gap: 14px;
+            align-items: stretch;
+            overflow: hidden;
+        }
+
+        body:not(.details-mode) .panel {
+            grid-column: auto;
+            min-width: 0;
+            min-height: 0;
+            padding: 16px 18px;
+            border-radius: 20px;
             overflow: hidden;
             display: flex;
             flex-direction: column;
-            padding: 40px;
-            transition: transform 0.6s cubic-bezier(0.23, 1, 0.32, 1);
+        }
+        body:not(.details-mode) .panel-session { grid-area: session; }
+        body:not(.details-mode) .panel-anxiety { grid-area: anxiety; }
+        body:not(.details-mode) .panel-bands { grid-area: bands; }
+        body:not(.details-mode) .panel-health { grid-area: health; }
+        body:not(.details-mode) .panel-trend { grid-area: trend; }
+        body:not(.details-mode) .panel-segments,
+        body:not(.details-mode) .panel-markers { display: none !important; }
+
+        body:not(.details-mode) .panel-head { margin-bottom: 8px; flex: 0 0 auto; }
+        body:not(.details-mode) .panel-head h2 {
+            font-size: 0.78rem;
+            letter-spacing: 0.16em;
+        }
+        body:not(.details-mode) .badge {
+            font-size: 0.74rem;
+            padding: 5px 11px;
+            font-family: 'Instrument Sans', system-ui, sans-serif;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+            text-transform: none;
         }
 
-        .stage:hover {
-            transform: scale(1.005);
-            border-color: var(--peony-mid);
+        /* Session panel */
+        body:not(.details-mode) .panel-session #sessionSummary { flex: 0 0 auto; }
+        body:not(.details-mode) .panel-session .session-name {
+            font-size: clamp(1.5rem, 3.1vh, 2.15rem);
+            line-height: 1.05;
+            margin-bottom: 7px;
         }
-
-        .stage-title {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.7rem;
-            text-transform: uppercase;
-            letter-spacing: 2px;
-            margin-bottom: 40px;
+        body:not(.details-mode) .panel-session .session-meta {
+            font-size: 0.86rem;
+            line-height: 1.55;
         }
-
-        .fluid-visualizer {
-            flex-grow: 1;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-
-        /* --- THE SATIN PETAL WAVE --- */
-        .petal-wrap {
-            position: relative;
-            width: 400px;
-            height: 400px;
-        }
-
-        .petal {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            border: 2px solid var(--peony-mid);
-            border-radius: 30% 70% 70% 30% / 30% 30% 70% 70%;
-            animation: morph 8s infinite ease-in-out;
-            opacity: 0.4;
-            mix-blend-mode: screen;
-        }
-
-        .petal:nth-child(2) {
-            animation-delay: -2s;
-            border-color: var(--peony-light);
-            transform: rotate(45deg);
-        }
-
-        .petal:nth-child(3) {
-            animation-delay: -4s;
-            background: rgba(255, 133, 162, 0.05);
-            border-color: var(--peony-deep);
-            transform: rotate(90deg);
-        }
-
-        @keyframes morph {
-            0%, 100% { border-radius: 30% 70% 70% 30% / 30% 30% 70% 70%; transform: rotate(0deg) scale(1); }
-            33% { border-radius: 50% 50% 20% 80% / 25% 80% 20% 75%; transform: rotate(120deg) scale(1.1); }
-            66% { border-radius: 67% 33% 47% 53% / 37% 20% 80% 63%; transform: rotate(240deg) scale(0.9); }
-        }
-
-        /* --- DATA CHANNELS --- */
-        .sidebar {
+        body:not(.details-mode) .panel-session .segment-box {
+            margin-top: 16px;
+            padding-top: 16px;
             display: flex;
             flex-direction: column;
-            gap: 16px;
-            align-self: start;
+            gap: 11px;
+        }
+        body:not(.details-mode) .panel-session .field-row {
+            margin-bottom: 0;
+            justify-content: space-between;
+        }
+        body:not(.details-mode) .panel-session .field-row label {
+            font-size: 0.82rem;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+        }
+        body:not(.details-mode) .panel-session select {
+            font-size: 0.98rem;
+            padding: 9px 13px;
+            min-width: 150px;
+        }
+        body:not(.details-mode) #segmentBtn {
+            width: 100%;
+            padding: 19px 16px;
+            font-size: 1.28rem;
+            border-radius: 17px;
+            letter-spacing: 0.01em;
+        }
+        body:not(.details-mode) #warmupBtn { font-size: 0.95rem; padding: 12px; border-radius: 13px; }
+        body:not(.details-mode) .segment-timer { font-size: 0.98rem; margin-top: 2px; }
+        body:not(.details-mode) .session-actions {
+            margin-top: 14px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 9px;
+        }
+        body:not(.details-mode) .session-actions .btn {
+            width: 100%;
+            padding: 13px 10px;
+            font-size: 0.9rem;
+            border-radius: 13px;
+        }
+        body:not(.details-mode) .session-actions #closeDashboardBtn {
+            grid-column: span 2;
+            padding: 15px 12px;
+            font-size: 1.02rem;
+        }
+        body:not(.details-mode) .message { margin-top: auto; font-size: 0.86rem; }
+
+        /* Anxiety hero */
+        body:not(.details-mode) .panel-anxiety .anxiety-wrap {
+            flex: 1 1 auto;
+            min-height: 0;
+            align-items: center;
+            justify-content: flex-start;
+            gap: 22px;
+        }
+        body:not(.details-mode) .panel-anxiety .gauge {
+            width: clamp(128px, 20vh, 195px);
+            height: clamp(128px, 20vh, 195px);
+        }
+        body:not(.details-mode) .panel-anxiety .gauge::after { inset: 11px; }
+        body:not(.details-mode) .panel-anxiety .gauge-value {
+            font-size: clamp(44px, 7.6vh, 78px);
+            letter-spacing: -0.03em;
+        }
+        body:not(.details-mode) .panel-anxiety .gauge-unit { font-size: 0.68rem; margin-top: 6px; }
+        body:not(.details-mode) .panel-anxiety .anxiety-label {
+            font-size: clamp(22px, 3.6vh, 38px);
+            margin-bottom: 4px;
+            line-height: 1.05;
+        }
+        body:not(.details-mode) .panel-anxiety .anxiety-method { display: none; }
+        body:not(.details-mode) .panel-anxiety .ratio-grid { display: none; }
+
+        /* Bands */
+        body:not(.details-mode) .panel-bands .band-list {
+            flex: 1 1 auto;
+            min-height: 0;
+            display: grid;
+            grid-template-columns: 1fr;
+            grid-template-rows: repeat(5, minmax(0, 1fr));
+            gap: 2px;
+        }
+        body:not(.details-mode) .panel-bands .band {
+            padding: 0 2px;
+            background: transparent;
+            border: none;
+            border-radius: 0;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            min-height: 0;
+        }
+        body:not(.details-mode) .panel-bands .band:last-child { grid-column: auto; }
+        body:not(.details-mode) .panel-bands .band-top { line-height: 1.1; }
+        body:not(.details-mode) .panel-bands .band-name {
+            font-size: clamp(0.7rem, 1.5vh, 0.9rem);
+            letter-spacing: 0.13em;
+        }
+        body:not(.details-mode) .panel-bands .band-value {
+            font-size: clamp(0.95rem, 2.1vh, 1.28rem);
+            font-weight: 700;
+        }
+        body:not(.details-mode) .panel-bands .panel-head { margin-bottom: 6px; }
+        body:not(.details-mode) .panel-bands .band-track {
+            height: clamp(3px, 0.5vh, 6px);
+            margin-top: clamp(1px, 0.35vh, 4px);
+            flex: 0 0 auto;
         }
 
-        .metric-card {
-            background: var(--surface);
-            border: 1px solid var(--satin-sheen);
-            padding: 24px;
-            border-radius: 24px;
+        /* Trend */
+        body:not(.details-mode) .panel-trend .chart-wrap {
+            flex: 1 1 auto;
+            min-height: 0;
+            height: auto;
+        }
+        body:not(.details-mode) .panel-trend .chart-legend {
+            margin-top: 6px;
+            gap: 13px;
+            font-size: 0.68rem;
+            flex: 0 0 auto;
+        }
+
+        /* Signal health */
+        body:not(.details-mode) .panel-health .metric-list {
+            flex: 1 1 auto;
+            justify-content: space-around;
+            gap: 4px;
+        }
+        body:not(.details-mode) .panel-health .metric-row { font-size: 0.92rem; }
+        body:not(.details-mode) .panel-health .metric-row .v { font-size: 0.88rem; }
+        body:not(.details-mode) .panel-health .channel-grid {
+            margin-top: 12px;
+            gap: 9px;
+            flex: 0 0 auto;
+        }
+        body:not(.details-mode) .panel-health .channel {
+            padding: 11px 11px;
+            font-size: 0.86rem;
+            border-radius: 11px;
+        }
+        body:not(.details-mode) .panel-health .channel .state { font-size: 0.72rem; }
+        body:not(.details-mode) .panel-health .focus-hint {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 6px 8px;
+            margin-top: 14px;
+            flex: 0 0 auto;
+        }
+        .focus-hint div {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: clamp(0.6rem, 1.25vh, 0.78rem);
+            color: var(--muted);
+            white-space: nowrap;
+            min-width: 0;
+            overflow: hidden;
+        }
+        .focus-hint kbd {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: clamp(0.55rem, 1.05vh, 0.68rem);
+            padding: 2px 5px;
+            border-radius: 6px;
+            border: 1px solid var(--line);
+            color: var(--text);
+            background: var(--panel);
+            flex: 0 0 auto;
+        }
+        body.details-mode .focus-hint { display: none; }
+
+        body:not(.details-mode) .footer {
+            flex: 0 0 auto;
+            margin-top: 0;
+            padding: 6px 3px 0;
+            font-family: 'Instrument Sans', system-ui, sans-serif;
+            font-size: 0.68rem;
+        }
+
+        body:not(.details-mode) dialog {
+            width: min(560px, calc(100vw - 32px));
+            padding: 26px;
+            border-radius: 22px;
+            font-size: 1.02rem;
+        }
+        body:not(.details-mode) dialog h2 { font-size: 1.55rem; margin-bottom: 8px; }
+        body:not(.details-mode) dialog p { font-size: 0.95rem; }
+        body:not(.details-mode) dialog .form-field label { font-size: 0.82rem; margin-bottom: 6px; }
+        body:not(.details-mode) dialog input,
+        body:not(.details-mode) dialog textarea {
+            font-size: 1.02rem;
+            padding: 13px 14px;
+            border-radius: 12px;
+        }
+        body:not(.details-mode) dialog .btn { font-size: 0.98rem; padding: 12px 18px; }
+    </style>
+    <style id="protocol-styles">
+        body.details-mode .protocol-view { display: none !important; }
+        body.protocol-mode:not(.details-mode) .intro,
+        body.protocol-mode:not(.details-mode) .session-bar,
+        body.protocol-mode:not(.details-mode) .grid,
+        body.protocol-mode:not(.details-mode) .footer { display: none !important; }
+        body.protocol-mode:not(.details-mode) .shell { padding-top: 14px; gap: 10px; }
+
+        .protocol-view {
+            flex: 1 1 auto;
+            min-height: 0;
             display: flex;
             flex-direction: column;
             gap: 12px;
-            transition: all 0.4s ease;
+            padding: 16px 20px 18px;
+            border-radius: 22px;
+            border: 1px solid rgba(255, 133, 162, 0.3);
+            background: radial-gradient(1200px 600px at 50% -10%, #1a0710 0%, #030103 55%, #000 100%);
+            color: #fff;
+            overflow: hidden;
         }
-
-        .metric-card:hover {
-            background: var(--surface-strong);
-            transform: translateY(-2px);
+        .protocol-top {
+            flex: 0 0 auto;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+            gap: 16px;
+            align-items: center;
         }
-
-        .metric-label {
+        .protocol-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+        .protocol-kicker {
             font-family: 'JetBrains Mono', monospace;
-            font-size: 0.7rem;
+            font-size: 0.82rem;
+            letter-spacing: 0.2em;
             text-transform: uppercase;
-            letter-spacing: 1px;
-            opacity: 0.7;
+            color: var(--accent);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
-
-        .metric-value {
-            font-size: 2rem;
+        .protocol-step {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.86rem;
+            color: var(--muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .protocol-timer-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 220px; }
+        .protocol-timer {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: clamp(40px, 7.2vh, 84px);
             font-weight: 700;
-            color: var(--peony-mid);
+            line-height: 1;
+            letter-spacing: -0.02em;
+            font-variant-numeric: tabular-nums;
         }
-
-        .metric-unit {
+        .protocol-progress { width: min(420px, 42vw); height: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+        .protocol-progress-fill {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, var(--accent), #ffd166);
+            transition: width 0.2s linear;
+        }
+        .protocol-top-right { display: flex; justify-content: flex-end; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+        .protocol-label-chip {
             font-family: 'JetBrains Mono', monospace;
             font-size: 0.8rem;
-            opacity: 0.5;
+            padding: 7px 12px;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            background: rgba(255, 255, 255, 0.07);
+            color: #fff;
+            white-space: nowrap;
         }
-
-        /* --- CONTROL PANEL --- */
-        .controls {
-            grid-column: 1 / -1;
-            display: flex;
-            gap: 12px;
-            justify-content: center;
+        .protocol-top-right .btn { font-size: 0.86rem; padding: 9px 13px; border-radius: 11px; }
+        .protocol-content {
+            flex: 1 1 auto;
+            min-height: 0;
+            display: grid;
+            grid-template-columns: minmax(0, 1.45fr) minmax(420px, 1fr);
+            gap: 16px;
         }
-
-            .signal-card,
-            .log-card {
-                gap: 16px;
-            }
-
-            .health-list,
-            .log-list {
-                display: flex;
-                flex-direction: column;
-                gap: 10px;
-            }
-
-            .health-row {
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-                gap: 12px;
-                padding: 10px 12px;
-                border-radius: 16px;
-                background: rgba(255, 255, 255, 0.03);
-            }
-
-            .health-name {
-                font-family: 'JetBrains Mono', monospace;
-                font-size: 0.72rem;
-                letter-spacing: 0.08em;
-                text-transform: uppercase;
-            }
-
-            .health-pill {
-                padding: 4px 10px;
-                border-radius: 999px;
-                font-family: 'JetBrains Mono', monospace;
-                font-size: 0.64rem;
-                letter-spacing: 0.08em;
-                border: 1px solid transparent;
-            }
-
-            .health-pill.ok {
-                color: #44ff9a;
-                background: rgba(68, 255, 154, 0.1);
-                border-color: rgba(68, 255, 154, 0.25);
-            }
-
-            .health-pill.warn {
-                color: #ffb84d;
-                background: rgba(255, 184, 77, 0.1);
-                border-color: rgba(255, 184, 77, 0.25);
-            }
-
-            .health-note {
-                font-size: 0.72rem;
-                color: var(--text-muted);
-                line-height: 1.5;
-            }
-
-            .log-list {
-                max-height: 220px;
-                overflow-y: auto;
-                padding-right: 4px;
-            }
-
-            .log-item {
-                list-style: none;
-                padding: 10px 12px;
-                border-radius: 16px;
-                background: rgba(255, 255, 255, 0.03);
-                border: 1px solid rgba(255, 255, 255, 0.04);
-            }
-
-            .log-meta {
-                display: flex;
-                justify-content: space-between;
-                gap: 12px;
-                font-family: 'JetBrains Mono', monospace;
-                font-size: 0.64rem;
-                letter-spacing: 0.08em;
-                text-transform: uppercase;
-                color: var(--text-muted);
-                margin-bottom: 6px;
-            }
-
-            .log-message {
-                font-size: 0.8rem;
-                line-height: 1.5;
-            }
-
-            .log-item.info { border-left: 3px solid #7dd3fc; }
-            .log-item.ok { border-left: 3px solid #44ff9a; }
-            .log-item.warn { border-left: 3px solid #ffb84d; }
-            .log-item.error { border-left: 3px solid #ff5f7a; }
-
-        .control-btn {
-            background: var(--surface-strong);
-            border: 1px solid var(--satin-sheen);
-            color: var(--peony-light);
-            padding: 12px 24px;
-            border-radius: 20px;
-            font-family: 'Instrument Sans', sans-serif;
-            font-weight: 500;
-            cursor: pointer;
-            transition: all 0.3s ease;
-        }
-
-        .control-btn:hover {
-            background: var(--peony-mid);
-            border-color: var(--peony-mid);
-            color: var(--void);
-        }
-
-        .control-btn:disabled {
-            opacity: 0.3;
-            cursor: not-allowed;
-        }
-
-        /* --- STATUS INDICATOR --- */
-        .status {
-            position: absolute;
-            top: 20px;
-            right: 20px;
-            background: var(--surface-strong);
-            padding: 8px 16px;
-            border-radius: 20px;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.7rem;
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-
-        .status-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            background: #ff4444;
-            animation: pulse 2s infinite;
-        }
-
-        .status-dot.connected {
-            background: #44ff44;
-        }
-
-        @keyframes pulse {
-            0%, 100% { opacity: 1; }
-            50% { opacity: 0.5; }
-        }
-
-        /* --- ANXIETY LEVEL VISUALIZATION --- */
-        .anxiety-visual {
+        .protocol-stage {
             position: relative;
-            width: 200px;
-            height: 200px;
+            min-width: 0;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 18px;
+            text-align: center;
+            padding: 14px 20px;
+            border-radius: 18px;
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            background: #000;
+            overflow: hidden;
         }
-
-        .anxiety-circle {
+        .protocol-media {
+            flex: 1 1 auto;
+            min-height: 0;
             width: 100%;
-            height: 100%;
-            border-radius: 50%;
-            background: conic-gradient(
-                from 0deg,
-                #44ff44 0deg,
-                #ffaa44 120deg,
-                #ff4444 240deg,
-                #44ff44 360deg
-            );
-            animation: rotate 10s linear infinite;
-        }
-
-        .anxiety-inner {
-            position: absolute;
-            top: 10%;
-            left: 10%;
-            width: 80%;
-            height: 80%;
-            border-radius: 50%;
-            background: var(--void);
             display: flex;
             align-items: center;
             justify-content: center;
+            pointer-events: none;
+        }
+        .protocol-media video,
+        .protocol-media img {
+            max-width: 100%;
+            max-height: 100%;
+            width: auto;
+            height: auto;
+            object-fit: contain;
+            border-radius: 14px;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+            background: #000;
+        }
+        .protocol-media video { width: 100%; height: 100%; }
+        .protocol-prompt {
+            font-size: clamp(48px, 13vh, 164px);
+            font-weight: 800;
+            line-height: 0.98;
+            letter-spacing: 0.03em;
+            color: #fff;
+            text-transform: uppercase;
+            text-shadow: 0 0 60px rgba(255, 133, 162, 0.4);
+            white-space: pre-line;
+            max-width: 100%;
+            padding: 0 10px;
+        }
+        .protocol-stage.has-media .protocol-prompt {
+            font-size: clamp(30px, 5.2vh, 68px);
+            flex: 0 0 auto;
+        }
+        .protocol-stage.long-prompt .protocol-prompt {
+            font-size: clamp(26px, 4.2vh, 52px);
+            line-height: 1.28;
+            text-transform: none;
+            letter-spacing: 0;
+            max-width: 1040px;
+            white-space: pre-line;
+        }
+        .protocol-stage.driving-prompt .protocol-prompt {
+            font-size: clamp(34px, 6.4vh, 88px);
+            line-height: 1.12;
+            text-transform: none;
+            letter-spacing: 0.01em;
+        }
+        .protocol-stage.buffer-prompt .protocol-prompt {
+            font-size: clamp(40px, 9vh, 108px);
+            line-height: 1.15;
+        }
+        .protocol-stage.completed-prompt .protocol-prompt {
+            font-size: clamp(72px, 17vh, 220px);
+            letter-spacing: 0.06em;
+        }
+        .protocol-sub { font-size: clamp(16px, 2.2vh, 24px); color: var(--muted); max-width: 920px; line-height: 1.4; }
+        .protocol-sub:empty { display: none; }
+        .protocol-gate-btn {
+            border: none;
+            cursor: pointer;
+            font: inherit;
+            font-weight: 800;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            font-size: clamp(24px, 3.4vh, 44px);
+            padding: 18px 34px;
+            border-radius: 18px;
+            color: #20040c;
+            background: linear-gradient(135deg, #ff85a2, #ffd166);
+            box-shadow: 0 18px 50px rgba(255, 133, 162, 0.35);
+        }
+        .protocol-gate-btn:hover:not(:disabled) { filter: brightness(1.06); }
+        .protocol-gate-btn:disabled { opacity: 0.55; cursor: wait; }
+        .protocol-complete-actions { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+        .protocol-complete-actions .btn { font-size: clamp(16px, 2vh, 22px); padding: 14px 24px; border-radius: 14px; }
+        .protocol-eeg-panel {
+            min-width: 0;
+            min-height: 0;
+            display: flex;
             flex-direction: column;
+            gap: 8px;
+            padding: 14px 16px 12px;
+            border-radius: 18px;
+            border: 1px solid rgba(255, 255, 255, 0.11);
+            background: rgba(255, 255, 255, 0.035);
+            overflow: hidden;
         }
-
-        @keyframes rotate {
-            from { transform: rotate(0deg); }
-            to { transform: rotate(360deg); }
+        .protocol-eeg-head {
+            flex: 0 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.78rem;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            color: var(--muted);
         }
-
-        /* --- CHART CONTAINER --- */
-        .chart-container {
-            grid-column: 1 / -1;
-            background: var(--surface);
-            border: 1px solid var(--satin-sheen);
-            border-radius: 40px;
-            padding: 20px;
-            height: 200px;
-            display: none;
-        }
-
-        .chart-container.active {
-            display: block;
-        }
-
-        /* --- STREAM INFO --- */
-        .stream-info {
-            position: absolute;
-            top: 20px;
-            left: 20px;
+        #protocolEegStatus { color: var(--accent); font-size: 0.7rem; letter-spacing: 0.08em; }
+        .protocol-eeg-panel canvas { flex: 1 1 auto; min-height: 0; width: 100%; height: 100%; display: block; }
+        .protocol-eeg-footer {
+            flex: 0 0 auto;
+            display: flex;
+            justify-content: space-between;
+            gap: 10px;
             font-family: 'JetBrains Mono', monospace;
             font-size: 0.7rem;
-            opacity: 0.7;
+            color: var(--dim);
+        }
+        .protocol-eeg-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 9px;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: rgba(255, 255, 255, 0.05);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.72rem;
+            color: #fff;
+            white-space: nowrap;
+        }
+        @media (max-width: 1400px) {
+            .protocol-content { grid-template-columns: minmax(0, 1.25fr) minmax(340px, 1fr); }
+        }
+        @media (max-height: 820px) {
+            .protocol-view { padding: 10px 14px; gap: 8px; }
+            .protocol-prompt { font-size: clamp(36px, 10vh, 96px); }
+            .protocol-media video, .protocol-media img { max-height: 48vh; }
+            .protocol-top-right .btn { padding: 6px 10px; font-size: 0.76rem; }
         }
     </style>
 </head>
 <body>
-    <div class="nebulous-container">
-        <div class="blob"></div>
-        <div class="blob"></div>
+<div class="shell">
+    <header class="topbar">
+        <div class="brand">
+            <div class="logo">N</div>
+            <div>
+                <h1>NeuroDrive</h1>
+                <p>Live EEG anxiety monitor</p>
+            </div>
+        </div>
+        <div class="top-actions">
+            <div class="status-pill" title="Dashboard server connection">
+                <span class="dot bad" id="serverDot"></span>
+                <span id="serverStatus">Connecting to server...</span>
+            </div>
+            <div class="status-pill" title="Muse / OpenMuse EEG stream">
+                <span class="dot bad" id="streamDot"></span>
+                <span id="streamStatus">EEG not connected</span>
+            </div>
+            <div class="status-pill hidden" id="musePill" title="Muse S Athena connection supervisor">
+                <span class="dot bad" id="museDot"></span>
+                <span id="museStatus">Muse --</span>
+            </div>
+            <button class="pill-btn hidden" id="museReconnectBtn" type="button" title="Restart the Muse S Athena connection">Reconnect Muse</button>
+            <button class="pill-btn" id="detailsToggle" type="button" title="Show or hide the detailed panels">Details</button>
+            <button class="icon-btn" id="themeToggle" type="button" aria-label="Toggle theme" title="Toggle theme">Dark</button>
+        </div>
+    </header>
+
+    <section class="intro" id="intro">
+        <div class="intro-text">
+            <strong>Live session monitor.</strong>
+            Reads four EEG channels (AF7, AF8, TP9, TP10) from the Muse S Athena, records raw EEG,
+            shows relative band power and a heuristic anxiety estimate, and saves manual Start/End
+            markers for offline analysis. This is a research instrument, not a diagnostic device.
+        </div>
+        <button type="button" id="introToggle">Hide</button>
+    </section>
+
+    <section class="session-bar hidden" id="sessionBar">
+        <div class="bar-item">
+            <span class="bar-label">Session</span>
+            <span class="bar-value" id="sessionNameTop">--</span>
+        </div>
+        <div class="bar-item">
+            <span class="bar-label">Recording</span>
+            <span class="bar-value mono" id="recordTimer">00:00:00</span>
+        </div>
+        <div class="bar-item">
+            <span class="bar-label">Stream</span>
+            <span class="bar-value" id="streamTop">Waiting</span>
+        </div>
+        <div class="bar-item">
+            <span class="bar-label">Samples</span>
+            <span class="bar-value mono" id="sampleTop">0</span>
+        </div>
+        <div class="bar-item">
+            <span class="bar-label">Markers</span>
+            <span class="bar-value mono" id="markerTop">0</span>
+        </div>
+        <div class="bar-item">
+            <span class="bar-label">Last sample</span>
+            <span class="bar-value mono" id="lastSampleTop">--</span>
+        </div>
+    </section>
+
+    <div class="grid">
+        <section class="panel panel-session">
+            <div class="panel-head">
+                <h2>Session</h2>
+                <span class="badge" id="sessionBadge">Not started</span>
+            </div>
+            <div id="sessionSummary">
+                <p class="session-name">No session yet</p>
+                <p class="session-meta">Name a session to begin recording. The dashboard waits for the Muse stream and reconnects automatically.</p>
+            </div>
+            <div class="segment-box">
+                <div class="field-row">
+                    <label for="conditionSelect">Condition</label>
+                    <select id="conditionSelect">
+                        <option value="CALM">Calm</option>
+                        <option value="STRESS">Stress</option>
+                        <option value="BASELINE">Baseline</option>
+                        <option value="PRACTICE">Practice</option>
+                        <option value="CUSTOM">Custom</option>
+                    </select>
+                </div>
+                <button class="btn primary big" id="segmentBtn" type="button" disabled>Start Segment</button>
+                <button class="btn hidden" id="warmupBtn" type="button" style="width:100%; margin-top:8px;">Mark stress warm-up end</button>
+                <div class="segment-timer" id="segmentTimer">No active segment</div>
+            </div>
+            <div class="session-actions">
+                <button class="btn" id="newSessionBtn" type="button">Start Session</button>
+                <button class="btn" id="endSessionBtn" type="button" disabled>End Session</button>
+                <button class="btn" id="downloadSessionBtn" type="button" disabled>Download ZIP</button>
+                <button class="btn danger" id="closeDashboardBtn" type="button">Stop NeuroDrive</button>
+            </div>
+            <div class="message" id="sessionMessage"></div>
+        </section>
+
+        <section class="panel panel-anxiety">
+            <div class="panel-head">
+                <h2>Anxiety estimate</h2>
+                <span class="badge" id="anxietyBadge">No signal</span>
+            </div>
+            <div class="anxiety-wrap">
+                <div class="gauge" id="anxietyGauge">
+                    <div class="gauge-inner">
+                        <div class="gauge-value" id="anxietyValue">--</div>
+                        <div class="gauge-unit">0-100</div>
+                    </div>
+                </div>
+                <div class="anxiety-copy">
+                    <p class="anxiety-label" id="anxietyLabel">Awaiting data</p>
+                    <p class="anxiety-method" id="anxietyMethod">The heuristic uses theta/beta, alpha/sum, and fast-wave ratios. It is not a clinical measure.</p>
+                </div>
+            </div>
+            <div class="ratio-grid">
+                <div class="ratio"><div class="k">Theta / Beta</div><div class="v" id="thetaBeta">--</div></div>
+                <div class="ratio"><div class="k">Alpha / Sum</div><div class="v" id="alphaSum">--</div></div>
+                <div class="ratio"><div class="k">High freq.</div><div class="v" id="highFreq">--</div></div>
+                <div class="ratio"><div class="k">Signal quality</div><div class="v" id="signalQuality">--</div></div>
+            </div>
+        </section>
+
+        <section class="panel panel-bands">
+            <div class="panel-head">
+                <h2>Band power</h2>
+                <span class="badge" id="bandBadge">Relative %</span>
+            </div>
+            <div class="band-list">
+                <div class="band delta"><div class="band-top"><span class="band-name">Delta</span><span class="band-value" id="bandDelta">--</span></div><div class="band-track"><div class="band-fill" id="bandDeltaFill"></div></div></div>
+                <div class="band theta"><div class="band-top"><span class="band-name">Theta</span><span class="band-value" id="bandTheta">--</span></div><div class="band-track"><div class="band-fill" id="bandThetaFill"></div></div></div>
+                <div class="band alpha"><div class="band-top"><span class="band-name">Alpha</span><span class="band-value" id="bandAlpha">--</span></div><div class="band-track"><div class="band-fill" id="bandAlphaFill"></div></div></div>
+                <div class="band beta"><div class="band-top"><span class="band-name">Beta</span><span class="band-value" id="bandBeta">--</span></div><div class="band-track"><div class="band-fill" id="bandBetaFill"></div></div></div>
+                <div class="band gamma"><div class="band-top"><span class="band-name">Gamma</span><span class="band-value" id="bandGamma">--</span></div><div class="band-track"><div class="band-fill" id="bandGammaFill"></div></div></div>
+            </div>
+        </section>
+
+        <section class="panel panel-health">
+            <div class="panel-head">
+                <h2>Signal health</h2>
+                <span class="badge" id="healthBadge">Waiting</span>
+            </div>
+            <div class="metric-list">
+                <div class="metric-row"><span class="k">Muse link</span><span class="v" id="museLink">--</span></div>
+                <div class="metric-row"><span class="k">Stream</span><span class="v" id="streamName">--</span></div>
+                <div class="metric-row"><span class="k">Sample rate</span><span class="v" id="sampleRate">--</span></div>
+                <div class="metric-row"><span class="k">Last sample</span><span class="v" id="lastSample">--</span></div>
+                <div class="metric-row"><span class="k">Samples</span><span class="v" id="sampleCount">0</span></div>
+                <div class="metric-row"><span class="k">Gaps</span><span class="v" id="gapCount">0</span></div>
+                <div class="metric-row"><span class="k">Dropped estimate</span><span class="v" id="droppedCount">0</span></div>
+            </div>
+            <div class="channel-grid">
+                <div class="channel"><span>AF7</span><span class="state" id="chAF7">NO SIGNAL</span></div>
+                <div class="channel"><span>AF8</span><span class="state" id="chAF8">NO SIGNAL</span></div>
+                <div class="channel"><span>TP9</span><span class="state" id="chTP9">NO SIGNAL</span></div>
+                <div class="channel"><span>TP10</span><span class="state" id="chTP10">NO SIGNAL</span></div>
+            </div>
+            <div class="focus-hint">
+                <div><kbd>Ctrl+Alt+C</kbd> CALM segment</div>
+                <div><kbd>Ctrl+Alt+X</kbd> STRESS segment</div>
+                <div><kbd>Ctrl+Alt+B</kbd> BASELINE segment</div>
+                <div><kbd>Ctrl+Alt+M</kbd> Marker</div>
+            </div>
+        </section>
+
+        <section class="panel panel-segments">
+            <div class="panel-head">
+                <h2>Segments</h2>
+                <span class="badge" id="segmentCount">0</span>
+            </div>
+            <ul class="list" id="segmentList"><li class="muted">No segments yet. Start one when the simulator run begins.</li></ul>
+        </section>
+
+        <section class="panel panel-markers">
+            <div class="panel-head">
+                <h2>Event log</h2>
+                <span class="badge" id="markerCount">0</span>
+            </div>
+            <ul class="list" id="eventLog"><li class="muted">Waiting for a session.</li></ul>
+        </section>
+
+        <section class="panel wide panel-trend">
+            <div class="panel-head">
+                <h2>Live trend</h2>
+                <span class="badge">Last 24 seconds</span>
+            </div>
+            <div class="chart-wrap">
+                <canvas id="trendCanvas"></canvas>
+                <div class="chart-empty" id="chartEmpty">Waiting for live feature data...</div>
+            </div>
+            <div class="chart-legend">
+                <span><i style="background:#7dd3fc"></i>Delta</span>
+                <span><i style="background:#a78bfa"></i>Theta</span>
+                <span><i style="background:#44ff9a"></i>Alpha</span>
+                <span><i style="background:#ffb84d"></i>Beta</span>
+                <span><i style="background:#ff85a2"></i>Gamma</span>
+            </div>
+        </section>
     </div>
 
-    <main>
-        <header>
-            <div class="brand">
-                <h1>NeuroDrive</h1>
-                <p id="timestamp">Ready to connect...</p>
+    <div class="footer">
+        <span>NeuroDrive FYP2 - research instrument, not a diagnostic device</span>
+        <span id="footerStatus">Dashboard ready</span>
+    </div>
+
+    <section class="protocol-view hidden" id="protocolView" aria-live="polite">
+        <div class="protocol-top">
+            <div class="protocol-meta">
+                <span class="protocol-kicker" id="protocolKicker">NEURODRIVE PROTOCOL</span>
+                <span class="protocol-step" id="protocolStep">Stage</span>
             </div>
-            <div class="header-actions">
-                <button class="theme-toggle" id="themeToggle" type="button" aria-label="Switch to light mode" title="Switch to light mode">
-                    <svg id="themeIcon" viewBox="0 0 24 24" aria-hidden="true">
-                        <circle cx="12" cy="12" r="4"></circle>
-                        <path d="M12 2v2"></path>
-                        <path d="M12 20v2"></path>
-                        <path d="m4.93 4.93 1.41 1.41"></path>
-                        <path d="m17.66 17.66 1.41 1.41"></path>
-                        <path d="M2 12h2"></path>
-                        <path d="M20 12h2"></path>
-                        <path d="m6.34 17.66-1.41 1.41"></path>
-                        <path d="m19.07 4.93-1.41 1.41"></path>
-                    </svg>
-                </button>
-                <div class="status">
-                    <div class="status-dot" id="statusDot"></div>
-                    <span id="statusText">Disconnected</span>
+            <div class="protocol-timer-wrap">
+                <div class="protocol-timer" id="protocolTimer">--:--</div>
+                <div class="protocol-progress"><div class="protocol-progress-fill" id="protocolProgress"></div></div>
+            </div>
+            <div class="protocol-top-right">
+                <span class="protocol-label-chip" id="protocolLabel">--</span>
+                <button class="btn small" id="protocolPauseBtn" type="button">Pause</button>
+                <button class="btn small" id="protocolNextBtn" type="button">Next Stage</button>
+                <button class="btn small danger" id="protocolExitBtn" type="button">Exit</button>
+                <button class="btn small danger" id="protocolStopBtn" type="button">Stop NeuroDrive</button>
+            </div>
+        </div>
+        <div class="protocol-content">
+            <div class="protocol-stage" id="protocolStage">
+                <div class="protocol-media hidden" id="protocolMedia">
+                    <video id="protocolVideo" playsinline preload="auto"></video>
+                    <img id="protocolImage" class="hidden" alt="">
+                </div>
+                <div class="protocol-prompt" id="protocolPrompt"></div>
+                <div class="protocol-sub" id="protocolSub"></div>
+                <button class="protocol-gate-btn hidden" id="protocolGateBtn" type="button"></button>
+                <div class="protocol-complete-actions hidden" id="protocolCompleteActions">
+                    <button class="btn primary" id="protocolDownloadBtn" type="button">Download ZIP</button>
+                    <button class="btn" id="protocolReviewBtn" type="button">Open Session Review</button>
                 </div>
             </div>
-        </header>
-
-        <div class="stage">
-            <div class="stream-info" id="streamInfo">No stream connected</div>
-            <div class="stage-title">Real-time EEG Analysis</div>
-            <div class="fluid-visualizer">
-                <div class="petal-wrap" id="petalWrap">
-                    <div class="petal"></div>
-                    <div class="petal"></div>
-                    <div class="petal"></div>
+            <aside class="protocol-eeg-panel">
+                <div class="protocol-eeg-head">
+                    <span>Live EEG &middot; 4 channels</span>
+                    <span id="protocolEegStatus">Waiting for signal&hellip;</span>
                 </div>
-            </div>
-        </div>
-
-        <div class="sidebar">
-            <div class="metric-card">
-                <div class="metric-label">Anxiety Level</div>
-                <div class="metric-value" id="anxietyValue">--</div>
-                <div class="metric-unit" id="anxietyLabel">Awaiting data...</div>
-            </div>
-
-            <div class="metric-card">
-                <div class="metric-label">Heart Rate</div>
-                <div class="metric-value" id="heartRateValue">--</div>
-                <div class="metric-unit">BPM</div>
-            </div>
-
-            <div class="metric-card">
-                <div class="metric-label">Alpha Waves</div>
-                <div class="metric-value" id="alphaValue">--</div>
-                <div class="metric-unit">Hz</div>
-            </div>
-
-            <div class="metric-card">
-                <div class="metric-label">Delta Waves</div>
-                <div class="metric-value" id="deltaValue">--</div>
-                <div class="metric-unit">Hz</div>
-            </div>
-
-            <div class="metric-card">
-                <div class="metric-label">Theta Waves</div>
-                <div class="metric-value" id="thetaValue">--</div>
-                <div class="metric-unit">Hz</div>
-            </div>
-
-            <div class="metric-card">
-                <div class="metric-label">Gamma Waves</div>
-                <div class="metric-value" id="gammaValue">--</div>
-                <div class="metric-unit">Hz</div>
-            </div>
-
-            <div class="metric-card signal-card">
-                <div class="metric-label">Signal Health</div>
-                <div class="health-note">OK means a live numeric value is being received. NO SIGNAL means the stream is missing or still stabilizing.</div>
-                <div class="health-list">
-                    <div class="health-row">
-                        <span class="health-name">Delta</span>
-                        <span class="health-pill warn" id="deltaState">NO SIGNAL</span>
-                    </div>
-                    <div class="health-row">
-                        <span class="health-name">Theta</span>
-                        <span class="health-pill warn" id="thetaState">NO SIGNAL</span>
-                    </div>
-                    <div class="health-row">
-                        <span class="health-name">Alpha</span>
-                        <span class="health-pill warn" id="alphaState">NO SIGNAL</span>
-                    </div>
-                    <div class="health-row">
-                        <span class="health-name">Gamma</span>
-                        <span class="health-pill warn" id="gammaState">NO SIGNAL</span>
-                    </div>
-                    <div class="health-row">
-                        <span class="health-name">Heart Rate</span>
-                        <span class="health-pill warn" id="heartState">NO SIGNAL</span>
-                    </div>
-                    <div class="health-row">
-                        <span class="health-name">Anxiety</span>
-                        <span class="health-pill warn" id="anxietyState">NO SIGNAL</span>
-                    </div>
+                <canvas id="protocolEegCanvas"></canvas>
+                <div class="protocol-eeg-footer">
+                    <span>AF7 &middot; AF8 &middot; TP9 &middot; TP10</span>
+                    <span id="protocolEegScale">10 s window</span>
                 </div>
-            </div>
-
-            <div class="metric-card log-card">
-                <div class="metric-label">Live Logs</div>
-                <div class="health-note">Recent connection, status, and data events from the dashboard.</div>
-                <ul class="log-list" id="eventLog"></ul>
-            </div>
+            </aside>
         </div>
+    </section>
+</div>
 
-        <div class="controls">
-            <button class="control-btn" id="startBtn">Start Session</button>
-            <button class="control-btn" id="stopBtn" disabled>Stop Session</button>
-            <button class="control-btn" id="toggleChartBtn">Toggle Chart</button>
-            <button class="control-btn" id="exportBtn">Export Session</button>
+<dialog id="sessionModal">
+    <form id="sessionForm">
+        <h2>Name this session</h2>
+        <p>Give the recording a short name. The name becomes the CSV filename; participant and notes are optional.</p>
+        <div class="form-field">
+            <label for="sessionName">Session name</label>
+            <input id="sessionName" name="sessionName" type="text" maxlength="64" placeholder="FRIEND01" required autofocus>
         </div>
-
-        <div class="chart-container" id="chartContainer">
-            <canvas id="eegChart"></canvas>
+        <div class="form-field">
+            <label for="participantName">Participant / friend (optional)</label>
+            <input id="participantName" name="participantName" type="text" maxlength="80" placeholder="Name or code">
         </div>
-    </main>
+        <div class="form-field">
+            <label for="sessionNotes">Notes (optional)</label>
+            <textarea id="sessionNotes" name="sessionNotes" maxlength="500" placeholder="Game, condition, setup notes..."></textarea>
+        </div>
+        <div class="modal-actions">
+            <button class="btn" id="cancelSessionBtn" type="button">Later</button>
+            <button class="btn primary" id="startSessionBtn" type="submit">Start Session</button>
+        </div>
+        <div class="modal-error" id="modalError"></div>
+    </form>
+</dialog>
 
-    <script>
-        // Socket.IO connection
-        const socket = io();
-        let isConnected = false;
-        let isStreaming = false;
-        let chart = null;
-        let chartData = {
-            labels: [],
-            datasets: [
-                {
-                    label: 'Delta',
-                    data: [],
-                    borderColor: '#ff85a2',
-                    backgroundColor: 'rgba(255, 133, 162, 0.1)',
-                    tension: 0.4
-                },
-                {
-                    label: 'Theta',
-                    data: [],
-                    borderColor: '#ffd1dc',
-                    backgroundColor: 'rgba(255, 209, 220, 0.1)',
-                    tension: 0.4
-                },
-                {
-                    label: 'Alpha',
-                    data: [],
-                    borderColor: '#7c0a2a',
-                    backgroundColor: 'rgba(124, 10, 42, 0.1)',
-                    tension: 0.4
-                },
-                {
-                    label: 'Gamma',
-                    data: [],
-                    borderColor: '#ff4488',
-                    backgroundColor: 'rgba(255, 68, 136, 0.1)',
-                    tension: 0.4
-                }
-            ]
-        };
+<script>
+(() => {
+    "use strict";
 
-        // DOM elements
-        const statusDot = document.getElementById('statusDot');
-        const statusText = document.getElementById('statusText');
-        const timestamp = document.getElementById('timestamp');
-        const streamInfo = document.getElementById('streamInfo');
-        const petalWrap = document.getElementById('petalWrap');
-        const startBtn = document.getElementById('startBtn');
-        const stopBtn = document.getElementById('stopBtn');
-        const toggleChartBtn = document.getElementById('toggleChartBtn');
-        const exportBtn = document.getElementById('exportBtn');
-        const chartContainer = document.getElementById('chartContainer');
-        const chartCanvas = document.getElementById('eegChart');
-        const themeToggle = document.getElementById('themeToggle');
-        const themeIcon = document.getElementById('themeIcon');
+    const $ = (id) => document.getElementById(id);
+    const state = {
+        socketConnected: false,
+        session: null,
+        stream: null,
+        segment: null,
+        segments: [],
+        counts: {},
+        latest: null,
+        recentMarkers: [],
+        lastStateAt: 0,
+        protocol: null,
+        protocolConfig: null,
+    };
 
-        // Value displays
-        const anxietyValue = document.getElementById('anxietyValue');
-        const anxietyLabel = document.getElementById('anxietyLabel');
-        const heartRateValue = document.getElementById('heartRateValue');
-        const alphaValue = document.getElementById('alphaValue');
-        const deltaValue = document.getElementById('deltaValue');
-        const thetaValue = document.getElementById('thetaValue');
-        const gammaValue = document.getElementById('gammaValue');
-        const deltaState = document.getElementById('deltaState');
-        const thetaState = document.getElementById('thetaState');
-        const alphaState = document.getElementById('alphaState');
-        const gammaState = document.getElementById('gammaState');
-        const heartState = document.getElementById('heartState');
-        const anxietyState = document.getElementById('anxietyState');
-        const eventLog = document.getElementById('eventLog');
+    const chart = {
+        points: [],
+        maxPoints: 120,
+        colors: {
+            delta: "#7dd3fc",
+            theta: "#a78bfa",
+            alpha: "#44ff9a",
+            beta: "#ffb84d",
+            gamma: "#ff85a2",
+        },
+    };
 
-        function formatMetric(value, digits, fallback = '--') {
-            const numeric = Number(value);
-            if (!Number.isFinite(numeric)) {
-                return fallback;
-            }
-            return numeric.toFixed(digits);
+    let protocolSyncedAt = 0;
+    let currentProtocolMediaKey = "";
+    const protocolPreloadVideos = new Map();
+    const protocolEeg = {
+        samples: [],
+        sampleRate: 256,
+        channels: ["AF7", "AF8", "TP9", "TP10"],
+        colors: ["#7dd3fc", "#a78bfa", "#44ff9a", "#ffb84d"],
+        loading: false,
+        lastFetchAt: 0,
+    };
+
+    // ---------------------------------------------------------------
+    // Formatting helpers
+    // ---------------------------------------------------------------
+    function fmtNumber(value, digits = 1) {
+        const numeric = Number(value);
+        return Number.isFinite(numeric) ? numeric.toFixed(digits) : "--";
+    }
+
+    function fmtDuration(seconds) {
+        const total = Math.max(0, Math.floor(Number(seconds) || 0));
+        const h = Math.floor(total / 3600);
+        const m = Math.floor((total % 3600) / 60);
+        const s = total % 60;
+        return [h, m, s].map((v) => String(v).padStart(2, "0")).join(":");
+    }
+
+    function secondsSince(iso) {
+        const parsed = Date.parse(iso || "");
+        return Number.isFinite(parsed) ? Math.max(0, (Date.now() - parsed) / 1000) : 0;
+    }
+
+    function setMessage(text, kind = "") {
+        const el = $("sessionMessage");
+        el.textContent = text || "";
+        el.className = `message ${kind}`.trim();
+    }
+
+    function setBadge(el, text, kind = "") {
+        el.textContent = text;
+        el.className = `badge ${kind}`.trim();
+    }
+
+    function setDot(el, kind) {
+        el.className = `dot ${kind}`;
+    }
+
+    // ---------------------------------------------------------------
+    // State rendering
+    // ---------------------------------------------------------------
+    function applyState(data) {
+        if (!data || typeof data !== "object") return;
+        state.lastStateAt = Date.now();
+        const previousSessionId = state.session && state.session.id;
+        const nextSessionId = data.session && data.session.id;
+        if (nextSessionId !== previousSessionId) {
+            protocolEeg.samples = [];
+            protocolEeg.lastFetchAt = 0;
+            updateEegStatus();
+        }
+        state.session = data.session || null;
+        state.stream = data.stream || null;
+        state.segment = data.segment || null;
+        state.segments = Array.isArray(data.segments) ? data.segments : [];
+        state.counts = data.counts || {};
+        state.protocol = data.protocol || null;
+        protocolSyncedAt = performance.now();
+        if (data.latest) state.latest = data.latest;
+        if (Array.isArray(data.recent_markers)) state.recentMarkers = data.recent_markers;
+        // The launcher can start the session (or protocol) while the naming dialog is open.
+        const protocol = state.protocol;
+        const protocolBusy = Boolean(
+            protocol && protocol.enabled && ["running", "user_paused", "paused", "completed"].includes(protocol.state)
+        );
+        if ((data.session && data.session.active) || protocolBusy) {
+            const modal = $("sessionModal");
+            if (modal && (modal.open || modal.hasAttribute("open"))) hideSessionModal();
+        }
+        renderAll();
+    }
+
+    function renderAll() {
+        renderSession();
+        renderStream();
+        renderSegments();
+        renderEventLog();
+        renderMetrics();
+        updateTimers();
+        renderProtocol();
+        updateProtocolTimer();
+    }
+
+    function renderSession() {
+        const session = state.session || {};
+        const active = Boolean(session.active);
+        $("sessionBar").classList.toggle("hidden", !active);
+        $("endSessionBtn").disabled = !active;
+        $("downloadSessionBtn").disabled = !session.id;
+        $("segmentBtn").disabled = !active;
+        $("newSessionBtn").classList.toggle("hidden", active);
+        $("conditionSelect").disabled = Boolean(state.segment && state.segment.active);
+        $("sessionBadge").textContent = active ? "Recording" : "Not started";
+        $("sessionBadge").className = `badge ${active ? "ok" : ""}`.trim();
+
+        if (active) {
+            $("sessionNameTop").textContent = session.display_name || session.id || "--";
+            $("sessionSummary").innerHTML = `
+                <p class="session-name">${escapeHtml(session.display_name || session.id || "Session")}</p>
+                <p class="session-meta">
+                    ${escapeHtml(session.id || "")}${session.participant ? " | " + escapeHtml(session.participant) : ""}<br>
+                    Started <span>${escapeHtml((session.started_at || "").replace("T", " ").slice(0, 19))}</span>
+                </p>`;
+            $("sessionSummary").querySelector(".session-name").textContent = session.display_name || session.id || "Session";
+        } else {
+            $("sessionNameTop").textContent = "--";
+            $("sessionSummary").innerHTML = `
+                <p class="session-name">${session.id ? escapeHtml(session.display_name || session.id) : "No session yet"}</p>
+                <p class="session-meta">${session.id
+                    ? "Session ended. Start a new session for the next recording."
+                    : "Name a session to begin recording. The dashboard waits for the Muse stream and reconnects automatically."}</p>`;
         }
 
-        function addLog(message, level = 'info') {
-            if (!eventLog) {
-                return;
-            }
+        $("segmentBtn").textContent = state.segment && state.segment.active ? "End Segment" : "Start Segment";
+        $("segmentBtn").classList.toggle("segment-active", Boolean(state.segment && state.segment.active));
+        const stressActive = Boolean(state.segment && state.segment.active && state.segment.condition === "STRESS");
+        $("warmupBtn").classList.toggle("hidden", !stressActive);
+        $("segmentTimer").textContent = state.segment && state.segment.active
+            ? `${state.segment.condition || "Segment"} running - ${fmtDuration(state.segment.elapsed_s)}`
+            : "No active segment";
+    }
 
-            const entry = document.createElement('li');
-            entry.className = `log-item ${level}`;
-
-            const meta = document.createElement('div');
-            meta.className = 'log-meta';
-            const type = document.createElement('span');
-            type.textContent = level.toUpperCase();
-            const time = document.createElement('span');
-            time.textContent = new Date().toLocaleTimeString();
-            meta.appendChild(type);
-            meta.appendChild(time);
-
-            const text = document.createElement('div');
-            text.className = 'log-message';
-            text.textContent = message;
-
-            entry.appendChild(meta);
-            entry.appendChild(text);
-            eventLog.prepend(entry);
-
-            while (eventLog.children.length > 8) {
-                eventLog.removeChild(eventLog.lastElementChild);
-            }
+    function renderStream() {
+        const stream = state.stream || {};
+        const connected = Boolean(stream.connected);
+        const status = String(stream.status || "idle");
+        let label = "EEG not connected";
+        let dot = "bad";
+        if (connected) {
+            label = "EEG connected";
+            dot = "ok";
+        } else if (status === "waiting") {
+            label = "Waiting for Muse";
+            dot = "warn";
+        } else if (status === "reconnecting") {
+            label = "Reconnecting";
+            dot = "warn";
+        } else if (status === "connected") {
+            label = "EEG signal stale";
+            dot = "warn";
+        } else if (status === "unavailable") {
+            label = "pylsl unavailable";
+            dot = "bad";
+        } else if (status === "idle") {
+            label = state.session && state.session.active ? "Recorder idle" : "EEG not connected";
         }
+        $("streamStatus").textContent = label;
+        setDot($("streamDot"), dot);
+        $("streamTop").textContent = connected
+            ? "Connected"
+            : status === "waiting"
+                ? "Waiting"
+                : status === "idle" && !(state.session && state.session.active)
+                    ? "Idle"
+                    : "Reconnecting";
+        $("streamName").textContent = stream.name || "--";
+        $("sampleRate").textContent = stream.sample_rate ? `${Number(stream.sample_rate).toFixed(0)} Hz` : "--";
+        $("lastSample").textContent = stream.last_sample_age_s == null ? "--" : `${fmtNumber(stream.last_sample_age_s, 1)} s ago`;
+        $("lastSampleTop").textContent = stream.last_sample_age_s == null ? "--" : `${fmtNumber(stream.last_sample_age_s, 1)}s`;
+        $("sampleCount").textContent = String(state.counts.samples || 0);
+        $("sampleTop").textContent = String(state.counts.samples || 0);
+        $("gapCount").textContent = String(state.counts.gaps || 0);
+        $("droppedCount").textContent = String(state.counts.dropped_samples || 0);
+        $("markerCount").textContent = String(state.counts.markers || 0);
+        $("markerTop").textContent = String(state.counts.markers || 0);
+        $("healthBadge").textContent = connected ? "Live" : status === "waiting" ? "Waiting" : "Offline";
+        $("healthBadge").className = `badge ${connected ? "ok" : status === "waiting" ? "warn" : "bad"}`.trim();
+        $("footerStatus").textContent = stream.detail || "Dashboard ready";
+    }
 
-        function setSignalState(element, value) {
-            if (!element) {
-                return false;
-            }
-
-            const numeric = Number(value);
-            const isHealthy = Number.isFinite(numeric) && numeric > 0;
-            element.textContent = isHealthy ? 'OK' : 'NO SIGNAL';
-            element.className = `health-pill ${isHealthy ? 'ok' : 'warn'}`;
-            return isHealthy;
-        }
-
-        function updateSignalHealth(data) {
-            const deltaOk = setSignalState(deltaState, data.delta);
-            const thetaOk = setSignalState(thetaState, data.theta);
-            const alphaOk = setSignalState(alphaState, data.alpha);
-            const gammaOk = setSignalState(gammaState, data.gamma);
-            const heartOk = setSignalState(heartState, data.heart_rate);
-            const anxietyOk = setSignalState(anxietyState, String(data.anxiety_label || '').toLowerCase() === 'no signal' ? NaN : data.anxiety);
-
-            return { deltaOk, thetaOk, alphaOk, gammaOk, heartOk, anxietyOk };
-        }
-
-        const sunIcon = `
-            <circle cx="12" cy="12" r="4"></circle>
-            <path d="M12 2v2"></path>
-            <path d="M12 20v2"></path>
-            <path d="m4.93 4.93 1.41 1.41"></path>
-            <path d="m17.66 17.66 1.41 1.41"></path>
-            <path d="M2 12h2"></path>
-            <path d="M20 12h2"></path>
-            <path d="m6.34 17.66-1.41 1.41"></path>
-            <path d="m19.07 4.93-1.41 1.41"></path>
-        `;
-        const moonIcon = `
-            <path d="M12 3a6 6 0 0 0 9 7.5 9 9 0 1 1-9-7.5Z"></path>
-        `;
-
-        function applyTheme(theme) {
-            const isLight = theme === 'light';
-            document.body.classList.toggle('light-mode', isLight);
-            themeIcon.innerHTML = isLight ? moonIcon : sunIcon;
-            themeToggle.setAttribute('aria-label', isLight ? 'Switch to dark mode' : 'Switch to light mode');
-            themeToggle.setAttribute('title', isLight ? 'Switch to dark mode' : 'Switch to light mode');
-            localStorage.setItem('neurodrive-theme', theme);
-
-            if (chart) {
-                const textColor = isLight ? '#32111a' : '#ffd1dc';
-                const gridColor = isLight ? 'rgba(124, 10, 42, 0.12)' : 'rgba(255, 209, 220, 0.1)';
-                chart.options.plugins.legend.labels.color = textColor;
-                chart.options.scales.x.ticks.color = textColor;
-                chart.options.scales.x.grid.color = gridColor;
-                chart.options.scales.y.ticks.color = textColor;
-                chart.options.scales.y.grid.color = gridColor;
-                chart.update('none');
-            }
-        }
-
-        applyTheme(localStorage.getItem('neurodrive-theme') || 'dark');
-    hydrateFromStatus();
-
-        // Socket.IO event handlers
-        socket.on('connect', () => {
-            console.log('Connected to server');
-            isConnected = true;
-            updateStatus('Connected to server', true);
-            addLog('Socket connected to the NeuroDrive server.', 'ok');
-        });
-
-        socket.on('disconnect', () => {
-            console.log('Disconnected from server');
-            isConnected = false;
-            isStreaming = false;
-            updateStatus('Disconnected', false);
-            startBtn.disabled = false;
-            stopBtn.disabled = true;
-            addLog('Socket disconnected from the NeuroDrive server.', 'error');
-        });
-
-        socket.on('status_update', (data) => {
-            console.log('Status update:', data.status);
-            statusText.textContent = data.status;
-            addLog(data.status, data.status.includes('Connected') ? 'ok' : 'warn');
-
-            if (data.status.includes('Connected')) {
-                updateStatus('Streaming', true);
-                isStreaming = true;
-                startBtn.disabled = true;
-                stopBtn.disabled = false;
-            } else if (data.status.includes('Waiting')) {
-                updateStatus('Waiting for stream...', false);
-            }
-        });
-
-        socket.on('metrics_update', (data) => {
-            console.log('Metrics update:', data);
-            updateMetrics(data);
-            updateVisualization(data);
-            addToChart(data);
-            updateSignalHealth(data);
-
-            if (data.sequence && data.sequence % 10 === 0) {
-                addLog(
-                    `Seq ${data.sequence}: anxiety ${formatMetric(data.anxiety, 1)} | delta ${formatMetric(data.delta, 2)} | theta ${formatMetric(data.theta, 2)}`,
-                    'info'
-                );
-            }
-        });
-
-        async function hydrateFromStatus() {
-            try {
-                const response = await fetch('/api/status');
-                const status = await response.json();
-                if (status.latest_payload) {
-                    updateMetrics(status.latest_payload);
-                    updateVisualization(status.latest_payload);
-                    updateSignalHealth(status.latest_payload);
-                    initChart();
-                    addToChart(status.latest_payload);
-                    addLog('Loaded latest cached payload from /api/status.', 'info');
-                }
-            } catch (error) {
-                console.warn('Unable to hydrate dashboard from status:', error);
-            }
-        }
-
-        // Helper functions
-        function updateStatus(text, connected) {
-            statusText.textContent = text;
-            if (connected) {
-                statusDot.classList.add('connected');
-            } else {
-                statusDot.classList.remove('connected');
-            }
-        }
-
-        function updateMetrics(data) {
-            const anxietyLabelText = String(data.anxiety_label || '').toLowerCase();
-            anxietyValue.textContent = anxietyLabelText === 'no signal'
-                ? '--'
-                : formatMetric(data.anxiety, 1);
-            anxietyLabel.textContent = anxietyLabelText === 'no signal'
-                ? 'Awaiting signal...'
-                : (data.anxiety_label || 'Calculating...');
-            heartRateValue.textContent = formatMetric(data.heart_rate, 0);
-            alphaValue.textContent = formatMetric(data.alpha, 2);
-            deltaValue.textContent = formatMetric(data.delta, 2);
-            thetaValue.textContent = formatMetric(data.theta, 2);
-            gammaValue.textContent = formatMetric(data.gamma, 2);
-
-            timestamp.textContent = `Stream: ${data.stream_name || 'Unknown'} | Seq: ${data.sequence || 0}`;
-
-            if (data.stream_name) {
-                streamInfo.textContent = `Connected to: ${data.stream_name}`;
-            }
-
-            updateSignalHealth(data);
-        }
-
-        function updateVisualization(data) {
-            // Update petal animation based on anxiety
-            const petals = petalWrap.querySelectorAll('.petal');
-            const anxietyLevel = data.anxiety || 0;
-            const intensity = Math.min(anxietyLevel / 100, 1);
-
-            petals.forEach((petal, index) => {
-                const hue = 350 - (intensity * 60); // Red to yellow
-                const scale = 1 + (intensity * 0.2);
-                const opacity = 0.4 + (intensity * 0.4);
-
-                petal.style.borderColor = `hsl(${hue}, 70%, 60%)`;
-                petal.style.transform = `rotate(${index * 45}deg) scale(${scale})`;
-                petal.style.opacity = opacity;
+    function renderMetrics() {
+        const data = state.latest;
+        if (!data) {
+            $("anxietyValue").textContent = "--";
+            $("anxietyLabel").textContent = "Awaiting data";
+            $("anxietyMethod").textContent = "The heuristic uses theta/beta, alpha/sum, and fast-wave ratios. It is not a clinical measure.";
+            $("anxietyGauge").style.setProperty("--pct", 0);
+            setBadge($("anxietyBadge"), "No signal", "");
+            ["Delta", "Theta", "Alpha", "Beta", "Gamma"].forEach((band) => {
+                const key = band.toLowerCase();
+                $(`band${band}`).textContent = "--";
+                $(`band${band}Fill`).style.width = "0%";
             });
+            return;
         }
 
-        // Chart functions
-        function initChart() {
-            if (chart) return;
+        const anxiety = Number(data.anxiety);
+        const valid = Number.isFinite(anxiety);
+        $("anxietyValue").textContent = valid ? anxiety.toFixed(1) : "--";
+        $("anxietyGauge").style.setProperty("--pct", valid ? Math.max(0, Math.min(100, anxiety)) : 0);
+        $("anxietyLabel").textContent = data.anxiety_label || (valid ? "Calculating" : "Awaiting data");
+        $("anxietyMethod").textContent = data.anxiety_method || "qEEG band-ratio estimate";
+        const anxietyKind = String(data.anxiety_label || "").toLowerCase();
+        setBadge($("anxietyBadge"), valid ? (data.anxiety_label || "Live") : "No signal", valid ? (anxietyKind === "high" ? "warn" : "ok") : "");
 
-            const ctx = chartCanvas.getContext('2d');
-            chart = new Chart(ctx, {
-                type: 'line',
-                data: chartData,
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: {
-                            labels: {
-                                color: '#ffd1dc'
-                            }
+        const bands = { delta: data.delta, theta: data.theta, alpha: data.alpha, beta: data.beta, gamma: data.gamma };
+        Object.entries(bands).forEach(([key, value]) => {
+            const numeric = Number(value);
+            const label = key.charAt(0).toUpperCase() + key.slice(1);
+            $(`band${label}`).textContent = Number.isFinite(numeric) ? `${numeric.toFixed(1)}%` : "--";
+            $(`band${label}Fill`).style.width = Number.isFinite(numeric) ? `${Math.max(0, Math.min(100, numeric))}%` : "0%";
+        });
+
+        $("thetaBeta").textContent = fmtNumber(data.theta_beta_ratio, 2);
+        $("alphaSum").textContent = fmtNumber(data.alpha_sum_ratio, 3);
+        $("highFreq").textContent = fmtNumber(data.high_freq_ratio, 2);
+        $("signalQuality").textContent = fmtNumber(data.signal_quality, 0) + "/100";
+
+        const channelQuality = data.channel_quality || {};
+        ["AF7", "AF8", "TP9", "TP10"].forEach((channel) => {
+            const value = Number(channelQuality[channel]);
+            const el = $(`ch${channel}`);
+            if (!Number.isFinite(value)) {
+                el.textContent = "NO SIGNAL";
+                el.className = "state bad";
+            } else if (value >= 70) {
+                el.textContent = "OK";
+                el.className = "state ok";
+            } else if (value >= 40) {
+                el.textContent = "CHECK";
+                el.className = "state warn";
+            } else {
+                el.textContent = "NO SIGNAL";
+                el.className = "state bad";
+            }
+        });
+    }
+
+    function renderSegments() {
+        const list = $("segmentList");
+        $("segmentCount").textContent = String(state.segments.length);
+        if (!state.segments.length) {
+            list.innerHTML = '<li class="muted">No segments yet. Start one when the simulator run begins.</li>';
+            return;
+        }
+        list.innerHTML = "";
+        state.segments.slice().reverse().forEach((segment) => {
+            const li = document.createElement("li");
+            const row = document.createElement("div");
+            row.className = "row";
+            const name = document.createElement("strong");
+            name.textContent = segment.label || segment.condition || "Segment";
+            const duration = document.createElement("span");
+            duration.className = "mono";
+            duration.textContent = fmtDuration(segment.duration_s);
+            row.append(name, duration);
+            const meta = document.createElement("div");
+            meta.className = "mono";
+            meta.textContent = `${segment.condition || ""} | ${(segment.started_at || "").replace("T", " ").slice(11, 19)} to ${(segment.ended_at || "").replace("T", " ").slice(11, 19)}`;
+            li.append(row, meta);
+            list.append(li);
+        });
+    }
+
+    function renderEventLog() {
+        const list = $("eventLog");
+        const events = state.recentMarkers.slice(-12).reverse();
+        if (!events.length) {
+            list.innerHTML = '<li class="muted">Waiting for a session.</li>';
+            return;
+        }
+        list.innerHTML = "";
+        events.forEach((event) => {
+            const li = document.createElement("li");
+            const row = document.createElement("div");
+            row.className = "row";
+            const name = document.createElement("strong");
+            name.textContent = event.marker || "MARKER";
+            const time = document.createElement("span");
+            time.className = "mono";
+            time.textContent = (event.host_time_iso || "").replace("T", " ").slice(11, 19);
+            row.append(name, time);
+            if (event.label) {
+                const label = document.createElement("div");
+                label.className = "mono";
+                label.textContent = event.label;
+                li.append(row, label);
+            } else {
+                li.append(row);
+            }
+            list.append(li);
+        });
+    }
+
+    function updateTimers() {
+        const session = state.session || {};
+        const duration = session.active ? secondsSince(session.started_at) : Number(session.duration_s || 0);
+        $("recordTimer").textContent = fmtDuration(duration);
+        if (state.segment && state.segment.active) {
+            const elapsed = secondsSince(state.segment.started_at);
+            $("segmentTimer").textContent = `${state.segment.condition || "Segment"} running - ${fmtDuration(elapsed)}`;
+        }
+        if (state.stream && state.stream.last_sample_age_s != null) {
+            $("lastSample").textContent = `${fmtNumber(state.stream.last_sample_age_s, 1)} s ago`;
+            $("lastSampleTop").textContent = `${fmtNumber(state.stream.last_sample_age_s, 1)}s`;
+        }
+    }
+
+    function escapeHtml(text) {
+        return String(text == null ? "" : text)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+    }
+
+    // ---------------------------------------------------------------
+    // Semi-autonomous protocol view + live multi-channel EEG
+    // ---------------------------------------------------------------
+    function formatProtocolClock(seconds) {
+        const value = Math.max(0, Math.ceil(Number(seconds) || 0));
+        const m = Math.floor(value / 60);
+        const s = value % 60;
+        return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+    }
+
+    function preloadProtocolMedia(config) {
+        if (!config || !Array.isArray(config.stages)) return;
+        const seen = new Set();
+        config.stages.forEach((stage) => {
+            const media = stage && stage.media;
+            if (!media) return;
+            [media.poster, media.image].forEach((src) => {
+                if (!src || seen.has(src)) return;
+                seen.add(src);
+                const img = new Image();
+                img.src = src;
+            });
+            if (media.type === "video" && media.src && !seen.has(media.src)) {
+                seen.add(media.src);
+                const video = document.createElement("video");
+                video.preload = "auto";
+                video.muted = true;
+                video.playsInline = true;
+                video.src = media.src;
+                video.load();
+                protocolPreloadVideos.set(media.src, video);
+            }
+        });
+    }
+
+    async function loadProtocolConfig() {
+        try {
+            const response = await fetch("/api/protocol/config", { cache: "no-store" });
+            if (!response.ok) return;
+            const data = await response.json();
+            if (data && data.ok && data.config) {
+                state.protocolConfig = data.config;
+                preloadProtocolMedia(data.config);
+            }
+        } catch (error) { /* protocol config is optional for legacy mode */ }
+    }
+
+    function stopProtocolVideo() {
+        const video = $("protocolVideo");
+        if (!video) return;
+        try { video.pause(); } catch (error) { /* ignore */ }
+        currentProtocolMediaKey = "";
+    }
+
+    function setProtocolMedia(protocol) {
+        const mediaWrap = $("protocolMedia");
+        const video = $("protocolVideo");
+        const image = $("protocolImage");
+        const media = protocol.media;
+        if (!media || protocol.kind === "completion") {
+            mediaWrap.classList.add("hidden");
+            image.classList.add("hidden");
+            video.classList.add("hidden");
+            try { video.pause(); } catch (error) { /* ignore */ }
+            currentProtocolMediaKey = "";
+            return;
+        }
+        mediaWrap.classList.remove("hidden");
+        const key = String(protocol.stage_id || "") + "|" + String(media.src || media.image || "");
+        if (media.type === "video" && media.src) {
+            image.classList.add("hidden");
+            video.classList.remove("hidden");
+            if (currentProtocolMediaKey !== key) {
+                currentProtocolMediaKey = key;
+                try { video.pause(); } catch (error) { /* ignore */ }
+                video.src = media.src;
+                video.poster = media.poster || "";
+                const config = state.protocolConfig || {};
+                video.muted = config.video_muted !== false;
+                video.defaultMuted = video.muted;
+                video.loop = false;
+                video.load();
+                const elapsed = Number(protocol.stage_elapsed_s || 0);
+                const startAt = Math.max(0, Math.min(elapsed, 59.2));
+                const seekAndPlay = () => {
+                    if (currentProtocolMediaKey !== key) return;
+                    const current = state.protocol;
+                    if (!current || current.state !== "running") return;
+                    try {
+                        if (Number.isFinite(video.duration) && startAt < video.duration - 0.3) {
+                            video.currentTime = startAt;
                         }
-                    },
-                    scales: {
-                        x: {
-                            ticks: { color: '#ffd1dc' },
-                            grid: { color: 'rgba(255, 209, 220, 0.1)' }
-                        },
-                        y: {
-                            ticks: { color: '#ffd1dc' },
-                            grid: { color: 'rgba(255, 209, 220, 0.1)' }
+                    } catch (error) { /* ignore */ }
+                    video.play().catch(() => {});
+                };
+                if (protocol.state === "user_paused") {
+                    try {
+                        if (Number.isFinite(video.duration) && startAt < video.duration - 0.3) {
+                            video.currentTime = startAt;
                         }
+                    } catch (error) { /* ignore */ }
+                    video.pause();
+                } else if (video.readyState >= 1) {
+                    seekAndPlay();
+                } else {
+                    video.addEventListener("loadedmetadata", seekAndPlay, { once: true });
+                }
+            } else if (protocol.state === "user_paused") {
+                if (!video.paused) video.pause();
+            } else if (video.paused && protocol.state === "running") {
+                video.play().catch(() => {});
+            }
+        } else {
+            video.classList.add("hidden");
+            try { video.pause(); } catch (error) { /* ignore */ }
+            image.classList.remove("hidden");
+            const src = media.image || media.poster || "";
+            if (image.dataset.src !== src) {
+                image.dataset.src = src;
+                image.src = src;
+            }
+            image.alt = protocol.prompt || "";
+            currentProtocolMediaKey = key;
+        }
+    }
+
+    function renderProtocol() {
+        const protocol = state.protocol;
+        const show = Boolean(
+            protocol && protocol.enabled && protocol.stage_id &&
+            ["waiting_for_stream", "running", "user_paused", "paused", "completed"].includes(protocol.state)
+        );
+        document.body.classList.toggle("protocol-mode", show);
+        const view = $("protocolView");
+        if (!view) return;
+        view.classList.toggle("hidden", !show);
+        if (!show) {
+            stopProtocolVideo();
+            const media = $("protocolMedia");
+            if (media) media.classList.add("hidden");
+            return;
+        }
+        const stage = $("protocolStage");
+        const kind = protocol.kind || "";
+        const index = Number(protocol.stage_index);
+        const total = Number(protocol.total_stages || 13);
+        $("protocolKicker").textContent = kind === "buffer"
+            ? "STABILIZING EEG SIGNAL"
+            : (kind === "completion" ? "SESSION COMPLETE" : "NEURODRIVE PROTOCOL");
+        $("protocolStep").textContent = kind === "buffer"
+            ? `${Math.round(Number(protocol.stage_duration_s) || 10)} s stabilization buffer`
+            : (index > 0 ? `Stage ${index} / ${total} · ${String(kind).replace(/_/g, " ")}` : "");
+        $("protocolLabel").textContent = protocol.segment_label || (kind === "completion" ? "COMPLETED" : kind === "buffer" ? "CONNECTED_BUFFER" : "");
+        $("protocolPrompt").textContent = protocol.prompt || "";
+        stage.classList.toggle("has-media", Boolean(protocol.media));
+        stage.classList.toggle("long-prompt", kind === "setup");
+        stage.classList.toggle("driving-prompt", kind === "driving");
+        stage.classList.toggle("buffer-prompt", kind === "buffer");
+        stage.classList.toggle("completed-prompt", kind === "completion");
+        let subText = "";
+        if (protocol.state === "user_paused") subText = "Paused — press Play to resume. Timer and video are frozen.";
+        else if (kind === "buffer") subText = "Hold still and relax while the EEG signal stabilizes.";
+        else if (kind === "setup") subText = "Use the button above or on the dashboard when the simulator is ready.";
+        else if (kind === "driving") subText = "The stage advances automatically. Drive safely and follow the scenario.";
+        else if (kind === "completion") subText = "Recording stopped and finalized. The CSV files are saved.";
+        $("protocolSub").textContent = subText;
+        setProtocolMedia(protocol);
+
+        const gateBtn = $("protocolGateBtn");
+        const isGate = Boolean(protocol.manual_gate && protocol.state === "paused");
+        gateBtn.classList.toggle("hidden", !isGate);
+        if (isGate) {
+            gateBtn.textContent = protocol.button_label || "Start Scenario";
+            if (gateBtn.dataset.busy !== "1") gateBtn.disabled = false;
+        }
+
+        const pauseBtn = $("protocolPauseBtn");
+        const nextBtn = $("protocolNextBtn");
+        const exitBtn = $("protocolExitBtn");
+        const pausedByUser = protocol.state === "user_paused" || Boolean(protocol.paused_by_user);
+        pauseBtn.textContent = pausedByUser ? "Play" : "Pause";
+        pauseBtn.disabled = pauseBtn.dataset.busy === "1" || !(pausedByUser ? protocol.can_resume : protocol.can_pause);
+        nextBtn.disabled = nextBtn.dataset.busy === "1" || !protocol.can_next;
+        exitBtn.disabled = exitBtn.dataset.busy === "1" || !protocol.can_exit;
+
+        const complete = kind === "completion" || protocol.state === "completed";
+        $("protocolCompleteActions").classList.toggle("hidden", !complete);
+        const sessionId = (state.session && state.session.id) || "";
+        $("protocolDownloadBtn").disabled = !sessionId;
+        $("protocolReviewBtn").disabled = !sessionId;
+
+        if (show && (
+            protocolEeg.lastFetchAt === 0 ||
+            (!state.socketConnected && (Date.now() - protocolEeg.lastFetchAt) > 1500)
+        )) {
+            fetchRecentEeg();
+        }
+        drawProtocolEeg();
+    }
+
+    function updateProtocolTimer() {
+        const protocol = state.protocol;
+        const timer = $("protocolTimer");
+        const fill = $("protocolProgress");
+        if (!protocol || !protocol.stage_id || !timer || !fill) return;
+        if (protocol.state === "user_paused") {
+            const duration = Number(protocol.stage_duration_s || 0);
+            const elapsed = Number(protocol.stage_elapsed_s || 0);
+            const remaining = Number(protocol.stage_remaining_s);
+            timer.textContent = Number.isFinite(remaining) ? formatProtocolClock(remaining) : "--:--";
+            fill.style.background = "";
+            fill.style.width = duration > 0 ? `${Math.min(100, Math.max(0, (elapsed / duration) * 100))}%` : "0%";
+            return;
+        }
+        if (protocol.state === "paused") {
+            timer.textContent = "PAUSED";
+            fill.style.width = "100%";
+            fill.style.background = "linear-gradient(90deg, #ffd166, #ff85a2)";
+            return;
+        }
+        fill.style.background = "";
+        if (protocol.state === "completed") {
+            timer.textContent = "00:00";
+            fill.style.width = "100%";
+            return;
+        }
+        const duration = Number(protocol.stage_duration_s || 0);
+        if (protocol.state === "waiting_for_stream") {
+            timer.textContent = formatProtocolClock(protocol.stage_remaining_s || duration || 10);
+            fill.style.width = "0%";
+            return;
+        }
+        const elapsedDelta = Math.max(0, (performance.now() - protocolSyncedAt) / 1000);
+        const elapsed = Number(protocol.stage_elapsed_s || 0) + elapsedDelta;
+        const remaining = duration > 0 ? Math.max(0, duration - elapsed) : Number(protocol.stage_remaining_s || 0);
+        timer.textContent = formatProtocolClock(remaining);
+        if (duration > 0) fill.style.width = `${Math.min(100, Math.max(0, (Math.min(elapsed, duration) / duration) * 100))}%`;
+        else fill.style.width = "0%";
+    }
+
+    async function fetchRecentEeg() {
+        if (protocolEeg.loading) return;
+        protocolEeg.loading = true;
+        protocolEeg.lastFetchAt = Date.now();
+        try {
+            const response = await fetch("/api/eeg/recent?seconds=10", { cache: "no-store" });
+            if (!response.ok) return;
+            const data = await response.json();
+            if (data && data.ok && Array.isArray(data.samples)) {
+                protocolEeg.sampleRate = Number(data.sample_rate) || protocolEeg.sampleRate;
+                protocolEeg.samples = data.samples.slice(-4096);
+                updateEegStatus();
+                drawProtocolEeg();
+            }
+        } catch (error) { /* ignore */ } finally {
+            protocolEeg.loading = false;
+        }
+    }
+
+    function addEegSamples(samples) {
+        if (!Array.isArray(samples) || !samples.length) return;
+        if (protocolEeg.samples.length) {
+            const lastExisting = Number(protocolEeg.samples[protocolEeg.samples.length - 1][0]);
+            const firstNew = Number(samples[0][0]);
+            if (Number.isFinite(lastExisting) && Number.isFinite(firstNew) && firstNew < lastExisting - 1.0) {
+                protocolEeg.samples = [];
+            }
+        }
+        samples.forEach((sample) => {
+            if (Array.isArray(sample) && sample.length >= 5 && Number.isFinite(Number(sample[0]))) {
+                protocolEeg.samples.push(sample);
+            }
+        });
+        if (protocolEeg.samples.length > 4096) {
+            protocolEeg.samples.splice(0, protocolEeg.samples.length - 4096);
+        }
+        const lastT = protocolEeg.samples.length ? Number(protocolEeg.samples[protocolEeg.samples.length - 1][0]) : 0;
+        if (lastT) {
+            let cut = 0;
+            while (cut < protocolEeg.samples.length && Number(protocolEeg.samples[cut][0]) < lastT - 10.2) cut += 1;
+            if (cut > 0) protocolEeg.samples.splice(0, cut);
+        }
+        updateEegStatus();
+    }
+
+    function updateEegStatus() {
+        const status = $("protocolEegStatus");
+        if (!status) return;
+        if (!protocolEeg.samples.length) {
+            status.textContent = "Waiting for signal…";
+            return;
+        }
+        status.textContent = `Live · ${Math.round(protocolEeg.sampleRate)} Hz · ${protocolEeg.samples.length} pts`;
+    }
+
+    function drawProtocolEeg() {
+        const canvas = $("protocolEegCanvas");
+        const view = $("protocolView");
+        if (!canvas || !view || view.classList.contains("hidden") || document.body.classList.contains("details-mode")) return;
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width < 10 || rect.height < 10) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const width = Math.max(200, Math.floor(rect.width));
+        const height = Math.max(160, Math.floor(rect.height));
+        if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
+            canvas.width = Math.floor(width * dpr);
+            canvas.height = Math.floor(height * dpr);
+        }
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, width, height);
+        const samples = protocolEeg.samples;
+        const rowH = height / 4;
+        const windowSeconds = 10;
+        const lastT = samples.length ? Number(samples[samples.length - 1][0]) : 0;
+        const startT = lastT - windowSeconds;
+
+        for (let channel = 0; channel < 4; channel += 1) {
+            const top = channel * rowH;
+            const mid = top + rowH / 2;
+            ctx.strokeStyle = "rgba(255,255,255,0.07)";
+            ctx.lineWidth = 1;
+            if (channel > 0) {
+                ctx.beginPath();
+                ctx.moveTo(0, top);
+                ctx.lineTo(width, top);
+                ctx.stroke();
+            }
+            ctx.strokeStyle = "rgba(255,255,255,0.055)";
+            ctx.setLineDash([3, 4]);
+            ctx.beginPath();
+            ctx.moveTo(0, mid);
+            ctx.lineTo(width, mid);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            const values = [];
+            for (let i = 0; i < samples.length; i += 1) {
+                const value = samples[i][channel + 1];
+                if (value !== null && value !== undefined && Number.isFinite(Number(value))) {
+                    values.push(Number(value));
+                }
+            }
+            let mean = 0;
+            let scale = 25;
+            if (values.length) {
+                mean = values.reduce((a, b) => a + b, 0) / values.length;
+                const devs = values.map((value) => Math.abs(value - mean)).sort((a, b) => a - b);
+                const p95 = devs[Math.min(devs.length - 1, Math.floor(devs.length * 0.95))] || 0;
+                scale = Math.max(10, p95 * 1.15);
+            }
+            if (samples.length) {
+                ctx.beginPath();
+                let started = false;
+                for (let i = 0; i < samples.length; i += 1) {
+                    const t = Number(samples[i][0]);
+                    const raw = samples[i][channel + 1];
+                    const valid = raw !== null && raw !== undefined && Number.isFinite(Number(raw));
+                    if (!valid) {
+                        started = false;
+                        continue;
+                    }
+                    const x = ((t - startT) / windowSeconds) * width;
+                    if (x < -2 || x > width + 2) {
+                        started = false;
+                        continue;
+                    }
+                    const clamped = Math.max(-1.2, Math.min(1.2, (Number(raw) - mean) / scale));
+                    const y = mid - clamped * (rowH * 0.36);
+                    if (!started) {
+                        ctx.moveTo(x, y);
+                        started = true;
+                    } else {
+                        ctx.lineTo(x, y);
                     }
                 }
+                ctx.strokeStyle = protocolEeg.colors[channel];
+                ctx.lineWidth = 1.7;
+                ctx.lineJoin = "round";
+                ctx.lineCap = "round";
+                ctx.stroke();
+            }
+            ctx.fillStyle = protocolEeg.colors[channel];
+            ctx.font = "600 13px 'JetBrains Mono', monospace";
+            ctx.fillText(protocolEeg.channels[channel], 10, top + 18);
+            ctx.fillStyle = "rgba(255,255,255,0.45)";
+            ctx.font = "11px 'JetBrains Mono', monospace";
+            ctx.fillText(`±${scale.toFixed(0)} µV`, width - 78, top + 18);
+        }
+        if (!samples.length) {
+            ctx.fillStyle = "rgba(255,255,255,0.4)";
+            ctx.font = "13px 'JetBrains Mono', monospace";
+            ctx.textAlign = "center";
+            ctx.fillText("Waiting for EEG samples…", width / 2, height / 2 + 4);
+            ctx.textAlign = "left";
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // Canvas trend
+    // ---------------------------------------------------------------
+    function pushChartPoint(data) {
+        chart.points.push({
+            delta: Number(data.delta) || 0,
+            theta: Number(data.theta) || 0,
+            alpha: Number(data.alpha) || 0,
+            beta: Number(data.beta) || 0,
+            gamma: Number(data.gamma) || 0,
+        });
+        if (chart.points.length > chart.maxPoints) chart.points.shift();
+    }
+
+    function drawChart() {
+        const canvas = $("trendCanvas");
+        const context = canvas.getContext("2d");
+        const rect = canvas.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const width = Math.max(320, Math.floor(rect.width));
+        const height = Math.max(120, Math.floor(rect.height));
+        if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
+            canvas.width = Math.floor(width * dpr);
+            canvas.height = Math.floor(height * dpr);
+        }
+        const w = canvas.width;
+        const h = canvas.height;
+        context.setTransform(1, 0, 0, 1, 0, 0);
+        context.clearRect(0, 0, w, h);
+
+        const style = getComputedStyle(document.body);
+        const grid = style.getPropertyValue("--line").trim() || "rgba(255,133,162,0.18)";
+        context.strokeStyle = grid;
+        context.lineWidth = Math.max(1, dpr);
+        for (let i = 1; i < 4; i += 1) {
+            const y = (h / 4) * i;
+            context.beginPath();
+            context.moveTo(0, y);
+            context.lineTo(w, y);
+            context.stroke();
+        }
+
+        $("chartEmpty").classList.toggle("hidden", chart.points.length >= 2);
+        if (chart.points.length < 2) return;
+        const keys = ["delta", "theta", "alpha", "beta", "gamma"];
+        const maxValue = Math.max(
+            10,
+            ...chart.points.flatMap((point) => keys.map((key) => Number(point[key]) || 0))
+        ) * 1.12;
+        keys.forEach((key) => {
+            context.strokeStyle = chart.colors[key];
+            context.lineWidth = 1.6 * dpr;
+            context.beginPath();
+            chart.points.forEach((point, index) => {
+                const x = (index / Math.max(1, chart.maxPoints - 1)) * w;
+                const y = h - Math.min(1, Math.max(0, point[key] / maxValue)) * (h - 8) - 4;
+                if (index === 0) context.moveTo(x, y);
+                else context.lineTo(x, y);
             });
+            context.stroke();
+        });
+    }
+
+    // ---------------------------------------------------------------
+    // API helpers
+    // ---------------------------------------------------------------
+    async function fetchState() {
+        try {
+            const response = await fetch("/api/state", { cache: "no-store" });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            applyState(await response.json());
+        } catch (error) {
+            $("footerStatus").textContent = "Dashboard waiting for the local server...";
         }
+    }
 
-        function addToChart(data) {
-            if (!chart) return;
-
-            const now = new Date().toLocaleTimeString();
-
-            // Keep only last 20 data points
-            if (chartData.labels.length > 20) {
-                chartData.labels.shift();
-                chartData.datasets.forEach(dataset => dataset.data.shift());
-            }
-
-            chartData.labels.push(now);
-            chartData.datasets[0].data.push(data.delta || 0);
-            chartData.datasets[1].data.push(data.theta || 0);
-            chartData.datasets[2].data.push(data.alpha || 0);
-            chartData.datasets[3].data.push(data.gamma || 0);
-
-            chart.update('none'); // Update without animation for performance
+    async function postJson(url, body) {
+        const response = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body || {}),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.ok === false) {
+            throw new Error(data.error || data.message || `Request failed (${response.status})`);
         }
+        return data;
+    }
 
-        // Button event handlers
-        startBtn.addEventListener('click', async () => {
-            if (!isConnected) return;
+    // ---------------------------------------------------------------
+    // Session modal and controls
+    // ---------------------------------------------------------------
+    function showSessionModal() {
+        const modal = $("sessionModal");
+        $("modalError").textContent = "";
+        if (typeof modal.showModal === "function") {
+            if (!modal.open) modal.showModal();
+        } else {
+            modal.setAttribute("open", "open");
+        }
+        setTimeout(() => $("sessionName").focus(), 50);
+    }
 
-            try {
-                const response = await fetch('/api/start', { method: 'POST' });
-                const result = await response.json();
-                console.log(result);
-            } catch (error) {
-                console.error('Error starting streaming:', error);
+    function hideSessionModal() {
+        const modal = $("sessionModal");
+        if (typeof modal.close === "function" && modal.open) modal.close();
+        else modal.removeAttribute("open");
+    }
+
+    $("sessionForm").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const sessionName = $("sessionName").value.trim();
+        if (!sessionName) {
+            $("modalError").textContent = "Enter a session name.";
+            return;
+        }
+        const button = $("startSessionBtn");
+        button.disabled = true;
+        $("modalError").textContent = "";
+        try {
+            const data = await postJson("/api/session/start", {
+                session_id: sessionName,
+                display_name: sessionName,
+                participant: $("participantName").value.trim(),
+                notes: $("sessionNotes").value.trim(),
+            });
+            applyState(data);
+            hideSessionModal();
+            setMessage("Recording started. The dashboard will wait for the Muse if needed.", "ok");
+        } catch (error) {
+            $("modalError").textContent = error.message;
+        } finally {
+            button.disabled = false;
+        }
+    });
+
+    $("cancelSessionBtn").addEventListener("click", hideSessionModal);
+    $("newSessionBtn").addEventListener("click", showSessionModal);
+
+    $("sessionModal").addEventListener("cancel", (event) => {
+        event.preventDefault();
+        hideSessionModal();
+    });
+
+    $("segmentBtn").addEventListener("click", async () => {
+        const active = Boolean(state.segment && state.segment.active);
+        try {
+            const data = active
+                ? await postJson("/api/segment/end", {})
+                : await postJson("/api/segment/start", { condition: $("conditionSelect").value });
+            applyState(data);
+            setMessage(active ? "Segment ended." : "Segment started.", "ok");
+        } catch (error) {
+            setMessage(error.message, "error");
+        }
+    });
+
+    $("warmupBtn").addEventListener("click", async () => {
+        try {
+            const data = await postJson("/api/marker", { marker: "STRESS_WARMUP_END", label: "stress warm-up" });
+            applyState(data);
+            setMessage("Stress warm-up end marker written.", "ok");
+        } catch (error) {
+            setMessage(error.message, "error");
+        }
+    });
+
+    $("endSessionBtn").addEventListener("click", async () => {
+        if (!window.confirm("End this session and save the EEG, feature, and marker files?")) return;
+        try {
+            const data = await postJson("/api/session/end", {});
+            applyState(data);
+            setMessage("Session saved. You can start another session without restarting the dashboard.", "ok");
+        } catch (error) {
+            setMessage(error.message, "error");
+        }
+    });
+
+    $("downloadSessionBtn").addEventListener("click", () => {
+        const session = state.session || {};
+        if (!session.id) return;
+        window.open(`/api/session/${encodeURIComponent(session.id)}/download`, "_blank");
+    });
+
+    async function protocolControlAction(url, button, confirmText) {
+        if (confirmText && !window.confirm(confirmText)) return;
+        if (button) {
+            button.dataset.busy = "1";
+            button.disabled = true;
+        }
+        try {
+            const data = await postJson(url, {});
+            applyState(data);
+            if (url === "/api/protocol/exit") {
+                setMessage("Protocol exited. The session was saved.", "ok");
+                $("footerStatus").textContent = "Protocol exited; session saved.";
             }
-        });
+        } catch (error) {
+            const sub = $("protocolSub");
+            if (sub) sub.textContent = error.message || "Protocol action failed.";
+            if (button) button.disabled = false;
+        } finally {
+            if (button) button.dataset.busy = "0";
+        }
+    }
 
-        stopBtn.addEventListener('click', async () => {
-            try {
-                const response = await fetch('/api/stop', { method: 'POST' });
-                const result = await response.json();
-                console.log(result);
-                isStreaming = false;
-                startBtn.disabled = false;
-                stopBtn.disabled = true;
-            } catch (error) {
-                console.error('Error stopping streaming:', error);
-            }
-        });
+    async function stopNeurodrive() {
+        const active = state.session && state.session.active;
+        const prompt = active
+            ? "Save the current session and stop the dashboard, HUD, OpenMuse, and event bridge? The game stays open."
+            : "Stop the dashboard, HUD, OpenMuse, and event bridge? The game stays open.";
+        if (!window.confirm(prompt)) return;
+        try {
+            await postJson("/api/session/close", {});
+            setMessage("Session saved. NeuroDrive is shutting down.", "ok");
+            $("footerStatus").textContent = "NeuroDrive stopped. The game stays open; close this tab.";
+            document.querySelectorAll("button").forEach((button) => { button.disabled = true; });
+            setTimeout(() => { try { window.close(); } catch (error) {} }, 900);
+        } catch (error) {
+            setMessage(error.message, "error");
+            const sub = $("protocolSub");
+            if (sub) sub.textContent = error.message || "Could not stop NeuroDrive.";
+        }
+    }
 
-        toggleChartBtn.addEventListener('click', () => {
-            chartContainer.classList.toggle('active');
-            if (chartContainer.classList.contains('active')) {
-                initChart();
-            }
-        });
+    $("closeDashboardBtn").addEventListener("click", stopNeurodrive);
+    $("protocolStopBtn").addEventListener("click", stopNeurodrive);
 
-        exportBtn.addEventListener('click', async () => {
-            try {
-                const response = await fetch('/api/sessions');
-                const data = await response.json();
+    $("protocolPauseBtn").addEventListener("click", () => {
+        const protocol = state.protocol;
+        if (!protocol) return;
+        const pausedByUser = protocol.state === "user_paused" || Boolean(protocol.paused_by_user);
+        protocolControlAction(
+            pausedByUser ? "/api/protocol/resume" : "/api/protocol/pause",
+            $("protocolPauseBtn")
+        );
+    });
+    $("protocolNextBtn").addEventListener("click", () => {
+        protocolControlAction("/api/protocol/next-stage", $("protocolNextBtn"));
+    });
+    $("protocolExitBtn").addEventListener("click", () => {
+        protocolControlAction(
+            "/api/protocol/exit",
+            $("protocolExitBtn"),
+            "Exit the protocol, stop recording, and save the current session?"
+        );
+    });
 
-                if (data.sessions && data.sessions.length > 0) {
-                    const latestSession = data.sessions[0];
-                    window.open(`/data/${latestSession.filename}`, '_blank');
-                } else {
-                    alert('No sessions available to export');
-                }
-            } catch (error) {
-                console.error('Error exporting session:', error);
-            }
-        });
+    $("protocolGateBtn").addEventListener("click", async () => {
+        const protocol = state.protocol;
+        if (!protocol || !protocol.manual_gate) return;
+        const button = $("protocolGateBtn");
+        button.disabled = true;
+        button.dataset.busy = "1";
+        try {
+            const data = await postJson("/api/protocol/start-scenario", { gate: protocol.stage_id });
+            applyState(data);
+        } catch (error) {
+            $("protocolSub").textContent = error.message || "Could not start scenario.";
+            button.disabled = false;
+        } finally {
+            button.dataset.busy = "0";
+        }
+    });
 
-        themeToggle.addEventListener('click', () => {
-            const nextTheme = document.body.classList.contains('light-mode') ? 'dark' : 'light';
-            applyTheme(nextTheme);
-        });
+    $("protocolDownloadBtn").addEventListener("click", () => {
+        const session = state.session || {};
+        if (session.id) window.open(`/api/session/${encodeURIComponent(session.id)}/download`, "_blank");
+    });
 
-        // Auto-update timestamp
-        setInterval(() => {
-            if (isStreaming) {
-                timestamp.textContent += ` | ${new Date().toLocaleTimeString()}`;
-            }
-        }, 1000);
-    </script>
+    $("protocolReviewBtn").addEventListener("click", () => {
+        const session = state.session || {};
+        if (session.id) {
+            window.open(`http://127.0.0.1:8000/session/${encodeURIComponent(session.id)}`, "_blank");
+        }
+    });
+
+    // ---------------------------------------------------------------
+    // Socket.IO
+    // ---------------------------------------------------------------
+    const socket = io({ transports: ["websocket", "polling"] });
+
+    socket.on("connect", () => {
+        state.socketConnected = true;
+        $("serverDot").className = "dot ok";
+        $("serverStatus").textContent = "Dashboard online";
+        fetchState();
+        fetchRecentEeg();
+    });
+
+    socket.on("disconnect", () => {
+        state.socketConnected = false;
+        protocolEeg.lastFetchAt = 0;
+        $("serverDot").className = "dot bad";
+        $("serverStatus").textContent = "Dashboard reconnecting...";
+    });
+
+    socket.on("state_update", (data) => applyState(data));
+
+    socket.on("metrics_update", (data) => {
+        state.latest = data;
+        pushChartPoint(data);
+        renderMetrics();
+    });
+
+    socket.on("marker_update", (event) => {
+        state.recentMarkers.push(event);
+        if (state.recentMarkers.length > 100) state.recentMarkers.shift();
+        renderEventLog();
+    });
+
+    socket.on("eeg_chunk", (data) => {
+        if (!data) return;
+        if (data.sample_rate) protocolEeg.sampleRate = Number(data.sample_rate) || protocolEeg.sampleRate;
+        addEegSamples(data.samples || []);
+        drawProtocolEeg();
+    });
+
+    // ---------------------------------------------------------------
+    // Theme and intro
+    // ---------------------------------------------------------------
+    function applyTheme(theme) {
+        const light = theme === "light";
+        document.body.classList.toggle("light-mode", light);
+        $("themeToggle").textContent = light ? "Light" : "Dark";
+        localStorage.setItem("neurodrive-theme", light ? "light" : "dark");
+        drawChart();
+    }
+
+    $("themeToggle").addEventListener("click", () => {
+        applyTheme(document.body.classList.contains("light-mode") ? "dark" : "light");
+    });
+
+    $("introToggle").addEventListener("click", () => {
+        const text = document.querySelector(".intro-text");
+        const hidden = text.classList.toggle("hidden");
+        $("introToggle").textContent = hidden ? "Show" : "Hide";
+        localStorage.setItem("neurodrive-intro-hidden", hidden ? "1" : "0");
+    });
+
+    // ---------------------------------------------------------------
+    // Simple / detailed view
+    // ---------------------------------------------------------------
+    function applyView(detailed) {
+        document.body.classList.toggle("details-mode", detailed);
+        $("detailsToggle").textContent = detailed ? "Simple view" : "Details";
+        localStorage.setItem("neurodrive-view", detailed ? "details" : "simple");
+        setTimeout(() => {
+            drawChart();
+            renderProtocol();
+            updateProtocolTimer();
+            drawProtocolEeg();
+        }, 60);
+        if (detailed) window.scrollTo({ top: 0 });
+    }
+
+    $("detailsToggle").addEventListener("click", () => {
+        applyView(!document.body.classList.contains("details-mode"));
+    });
+
+    // ---------------------------------------------------------------
+    // Muse supervisor status + reconnect
+    // ---------------------------------------------------------------
+    const MUSE_LABELS = {
+        streaming: "Muse: Streaming",
+        connecting: "Muse: Connecting",
+        waiting_for_headset: "Muse: Waiting for headset",
+        reconnecting: "Muse: Reconnecting",
+        scanning: "Muse: Scanning",
+        stopped: "Muse: Stopped",
+        idle: "Muse: Idle"
+    };
+
+    function renderMuse(data) {
+        const pill = $("musePill");
+        const button = $("museReconnectBtn");
+        const link = $("museLink");
+        const available = Boolean(data && data.available);
+        const status = data && data.status ? data.status : null;
+        if (!available || !status) {
+            pill.classList.add("hidden");
+            button.classList.add("hidden");
+            link.textContent = "--";
+            return;
+        }
+        pill.classList.remove("hidden");
+        button.classList.remove("hidden");
+        const stateName = String(status.state || "idle");
+        const attempt = Number(status.attempt || 0);
+        const drops = Number(status.drops || 0);
+        let label = MUSE_LABELS[stateName] || ("Muse: " + stateName);
+        if ((stateName === "reconnecting" || stateName === "connecting" || stateName === "waiting_for_headset") && attempt > 1) {
+            label += " (attempt " + attempt + ")";
+        }
+        $("museStatus").textContent = label;
+        $("museDot").className = "dot " + (
+            stateName === "streaming" ? "ok"
+                : (stateName === "reconnecting" || stateName === "waiting_for_headset" || stateName === "connecting" ? "warn" : "bad")
+        );
+        let detail = stateName === "streaming" ? "Streaming" : label.replace("Muse: ", "");
+        if (drops > 0) detail += " · " + drops + " drop" + (drops === 1 ? "" : "s");
+        link.textContent = detail;
+        link.title = status.last_error || "";
+        if (button.dataset.busy !== "1") button.disabled = false;
+    }
+
+    async function fetchMuseStatus() {
+        try {
+            const response = await fetch("/api/muse/status", { cache: "no-store" });
+            if (!response.ok) throw new Error("HTTP " + response.status);
+            renderMuse(await response.json());
+        } catch (error) {
+            renderMuse(null);
+        }
+    }
+
+    $("museReconnectBtn").addEventListener("click", async () => {
+        const button = $("museReconnectBtn");
+        button.disabled = true;
+        button.dataset.busy = "1";
+        setMessage("Asking the supervisor to restart the Muse connection...", "");
+        try {
+            await postJson("/api/muse/reconnect", {});
+            setMessage("Reconnect requested. The supervisor is restarting OpenMuse...", "ok");
+            $("footerStatus").textContent = "Reconnecting Muse...";
+        } catch (error) {
+            setMessage(error.message || "Could not request a reconnect.", "error");
+        } finally {
+            setTimeout(() => {
+                button.dataset.busy = "0";
+                button.disabled = false;
+                fetchMuseStatus();
+            }, 2500);
+        }
+    });
+
+    // ---------------------------------------------------------------
+    // Boot
+    // ---------------------------------------------------------------
+    applyTheme(localStorage.getItem("neurodrive-theme") || "dark");
+    applyView(localStorage.getItem("neurodrive-view") === "details");
+    if (localStorage.getItem("neurodrive-intro-hidden") === "1") {
+        document.querySelector(".intro-text").classList.add("hidden");
+        $("introToggle").textContent = "Show";
+    }
+
+    fetchMuseStatus();
+    setInterval(() => { if (!document.hidden) fetchMuseStatus(); }, 2000);
+    loadProtocolConfig();
+    fetchRecentEeg();
+
+    fetchState().then(() => {
+        const active = state.session && state.session.active;
+        const protocol = state.protocol;
+        const protocolCompleted = Boolean(protocol && protocol.enabled && protocol.state === "completed");
+        if (!active && !protocolCompleted) showSessionModal();
+    });
+
+    setInterval(() => { if (!document.hidden) updateTimers(); }, 250);
+    setInterval(() => { if (!document.hidden) drawChart(); }, 250);
+    setInterval(() => { if (!document.hidden) updateProtocolTimer(); }, 120);
+    setInterval(() => { if (!document.hidden) fetchState(); }, 5000);
+    setInterval(() => {
+        if (document.hidden) return;
+        const protocol = state.protocol;
+        if (protocol && protocol.enabled && ["waiting_for_stream", "running", "paused"].includes(protocol.state)) {
+            fetchState();
+        }
+    }, 1000);
+    window.addEventListener("resize", () => {
+        drawChart();
+        drawProtocolEeg();
+    });
+})();
+</script>
 </body>
 </html>
