@@ -181,9 +181,10 @@ fyp-neurodrive-model/
   borderless-windowed mode.
 - Do not run `tools/g29_logger.py` at the same time as the bridge; both open the
   wheel. The bridge already writes continuous controls.
-- Labels are sidecars in `data/labels/`; the review dashboard shows pseudonymous
-  aliases and exports never contain raw names. Only **Ready** sessions are
-  exported (`docs/REVIEW_DASHBOARD.md`).
+- Labels are sidecars in `data/labels/`; the local review dashboard shows actual
+  saved session names, while exports use pseudonymous aliases only and never
+  contain raw names. Only **Ready** sessions are exported
+  (`docs/REVIEW_DASHBOARD.md`).
 - `analysis/build_features.py` reads label JSON segments (fallback: markers),
   runs artifact checks on the filtered 1-45 Hz epoch, and writes `label_2class`
   and `label_3class` (CALM / STRESS_MODERATE / STRESS_HIGH).

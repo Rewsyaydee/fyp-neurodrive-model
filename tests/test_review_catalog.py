@@ -74,14 +74,14 @@ class CatalogTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def _make_session(self, sid: str, started="2026-01-01T10:00:00", ended="2026-01-01T10:15:00"):
+    def _make_session(self, sid: str, started="2026-01-01T10:00:00", ended="2026-01-01T10:15:00", display_name=None):
         start_lsl = 1000.0
         (self.raw / f"{sid}_session.json").write_text(
             json.dumps(
                 {
                     "session": {
                         "id": sid,
-                        "display_name": sid,
+                        "display_name": sid if display_name is None else display_name,
                         "started_at": started,
                         "ended_at": ended,
                         "active": False,
@@ -215,6 +215,69 @@ class CatalogTests(unittest.TestCase):
         manifest = sc.build_manifest(data_dir=self.data_dir, write=False)
         s02 = next(item for item in manifest["sessions"] if item["id"] == "S02")
         self.assertEqual(s02["status"], "empty")
+
+    def test_actual_session_names_displayed_while_export_aliases_remain(self):
+        s01_meta_path = self.raw / "S01_session.json"
+        s01_meta = json.loads(s01_meta_path.read_text(encoding="utf-8"))
+        s01_meta["session"]["display_name"] = "mainmin"
+        s01_meta_path.write_text(json.dumps(s01_meta), encoding="utf-8")
+        s02_meta_path = self.raw / "S02_session.json"
+        s02_meta = json.loads(s02_meta_path.read_text(encoding="utf-8"))
+        s02_meta["session"]["display_name"] = ""
+        s02_meta_path.write_text(json.dumps(s02_meta), encoding="utf-8")
+
+        manifest = sc.build_manifest(data_dir=self.data_dir, write=True)
+        s01 = next(item for item in manifest["sessions"] if item["id"] == "S01")
+        s02 = next(item for item in manifest["sessions"] if item["id"] == "S02")
+        self.assertEqual(s01["display_name"], "mainmin")
+        self.assertEqual(s02["display_name"], "S02")
+        self.assertRegex(s01["alias"], r"^P\d{2}$")
+        self.assertRegex(s02["alias"], r"^P\d{2}$")
+        aliases = sc.load_aliases(self.labels)
+        self.assertEqual(aliases["S01"], s01["alias"])
+        self.assertEqual(aliases["S02"], s02["alias"])
+
+        with (self.data_dir / "metadata" / "session_manifest.csv").open("r", newline="", encoding="utf-8") as handle:
+            csv_rows = {row["alias"]: row for row in csv.DictReader(handle)}
+        self.assertEqual(csv_rows[s01["alias"]]["display_name"], "mainmin")
+        self.assertEqual(csv_rows[s02["alias"]]["display_name"], "S02")
+
+        detail = sc.session_detail("S01", data_dir=self.data_dir)
+        self.assertEqual(detail["display_name"], "mainmin")
+        self.assertEqual(detail["summary"]["display_name"], "mainmin")
+
+        cleaned, errors = sc.save_labels("S01", self._labels_payload(), self.taxonomy, labels_dir=self.labels)
+        self.assertEqual(errors, [])
+        self.assertIsNotNone(cleaned)
+
+        from tools import review_app
+
+        old_data_dir = review_app.DATA_DIR
+        review_app.DATA_DIR = self.data_dir
+        try:
+            client = review_app.app.test_client()
+            sessions_payload = client.get("/api/sessions").get_json()
+            self.assertTrue(sessions_payload["ok"])
+            api_s01 = next(
+                item for item in sessions_payload["manifest"]["sessions"] if item["id"] == "S01"
+            )
+            self.assertEqual(api_s01["display_name"], "mainmin")
+            self.assertEqual(api_s01["alias"], aliases["S01"])
+
+            detail_payload = client.get("/api/session/S01").get_json()
+            self.assertTrue(detail_payload["ok"])
+            self.assertEqual(detail_payload["display_name"], "mainmin")
+            self.assertEqual(detail_payload["summary"]["display_name"], "mainmin")
+            self.assertEqual(detail_payload["alias"], aliases["S01"])
+
+            compare_payload = client.get("/api/compare").get_json()
+            self.assertTrue(compare_payload["ok"])
+            self.assertEqual(len(compare_payload["sessions"]), 1)
+            compare_row = compare_payload["sessions"][0]
+            self.assertEqual(compare_row["display_name"], "mainmin")
+            self.assertEqual(compare_row["alias"], aliases["S01"])
+        finally:
+            review_app.DATA_DIR = old_data_dir
 
 
 if __name__ == "__main__":

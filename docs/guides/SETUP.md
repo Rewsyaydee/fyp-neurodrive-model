@@ -131,10 +131,13 @@ NeuroDrive** to save and stop the dashboard, HUD, G29 bridge, and OpenMuse. The
 game stays open.
 
 The live dashboard opens automatically once the Muse stream connects and starts
-the semi-autonomous protocol (10 s `CONNECTED_BUFFER`, auto-advancing eye/emotion
-stages, manual **Start Scenario 1/2** gates, then automatic `THANK YOU` save).
-Every raw EEG row carries `segment_label` and `stage_index`; all timings/prompts
-are in `config/protocol.json`. See [`../PROTOCOL.md`](../PROTOCOL.md).
+the semi-autonomous protocol (10 s `CONNECTED_BUFFER`, 60 s eye baselines,
+auto-advancing emotion videos with original audio, a 5 s `INTER_STAGE_BUFFER`
+after every timed stage, manual **Start Scenario 1/2** gates, then automatic
+`THANK YOU` save). The dark view stays inside the browser tab; the in-game HUD
+remains a compact overlay with Hide HUD/Esc dismissal. Every raw EEG row carries
+`segment_label` and `stage_index`; all timings/prompts are in
+`config/protocol.json`. See [`../PROTOCOL.md`](../PROTOCOL.md).
 
 Click **Details** in the top bar (or **Simple view** to return) to show the full
 detailed panels and tables; the choice is remembered in the browser.
@@ -145,7 +148,7 @@ detailed panels and tables; the choice is remembered in the browser.
 3. The HUD sits on top and ignores mouse input. Use:
    - `Ctrl+Alt+1` participant HUD
    - `Ctrl+Alt+2` researcher panel
-   - `Ctrl+Alt+3` hide (recording continues)
+   - `Ctrl+Alt+3` toggle HUD hidden/restore (recording continues)
    - `Ctrl+Alt+C` start/end CALM segment
    - `Ctrl+Alt+X` start/end STRESS segment
    - `Ctrl+Alt+B` start/end BASELINE segment
@@ -157,7 +160,8 @@ detailed panels and tables; the choice is remembered in the browser.
 After **Stop NeuroDrive**, open the review dashboard with `START_REVIEW.bat`
 (or launcher option `4`). It runs at `http://127.0.0.1:8000` and needs no headset.
 
-1. Select the new session in the Library (status **Needs labels**).
+1. Select the new session in the Library (status **Needs labels**); the Library
+   shows actual saved session names, while exports use pseudonymous aliases.
 2. Confirm or draw CALM/STRESS segments, assign condition + tags + feeling, and
    complete the questionnaires (STAI-6, SAM, NASA-TLX, SSQ-style).
 3. Save labels -> status becomes **Ready** when the pre-registered checks pass.

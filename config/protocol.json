@@ -3,7 +3,7 @@
   "enabled": true,
   "stabilization_seconds": 10,
   "announcement_seconds": 5,
-  "total_stages": 13,
+  "total_stages": 23,
   "video_muted": true,
   "tts": {
     "enabled": true,
@@ -27,24 +27,44 @@
       "stage_index": 1,
       "segment_label": "EYE_CLOSED_PRE",
       "kind": "baseline",
-      "duration_s": 120,
+      "duration_s": 60,
       "prompt": "EYE CLOSED",
       "tts": "Eye closed.",
       "media": null
     },
     {
-      "id": "EYE_OPEN_PRE",
+      "id": "BUFFER_AFTER_EYE_CLOSED_PRE",
       "stage_index": 2,
+      "segment_label": "INTER_STAGE_BUFFER",
+      "kind": "inter_stage_buffer",
+      "duration_s": 5,
+      "prompt": "BUFFER",
+      "tts": "",
+      "media": null
+    },
+    {
+      "id": "EYE_OPEN_PRE",
+      "stage_index": 3,
       "segment_label": "EYE_OPEN_PRE",
       "kind": "baseline",
-      "duration_s": 120,
+      "duration_s": 60,
       "prompt": "EYE OPEN",
       "tts": "Eye open.",
       "media": null
     },
     {
+      "id": "BUFFER_AFTER_EYE_OPEN_PRE",
+      "stage_index": 4,
+      "segment_label": "INTER_STAGE_BUFFER",
+      "kind": "inter_stage_buffer",
+      "duration_s": 5,
+      "prompt": "BUFFER",
+      "tts": "",
+      "media": null
+    },
+    {
       "id": "HAPPY",
-      "stage_index": 3,
+      "stage_index": 5,
       "segment_label": "HAPPY",
       "kind": "emotion",
       "duration_s": 60,
@@ -54,12 +74,23 @@
         "type": "video",
         "src": "/static/protocol/videos/happy.webm",
         "poster": "/static/protocol/images/happy.jpg",
-        "image": "/static/protocol/images/happy.jpg"
+        "image": "/static/protocol/images/happy.jpg",
+        "audio": "/static/protocol/audio/happy.ogg"
       }
     },
     {
+      "id": "BUFFER_AFTER_HAPPY",
+      "stage_index": 6,
+      "segment_label": "INTER_STAGE_BUFFER",
+      "kind": "inter_stage_buffer",
+      "duration_s": 5,
+      "prompt": "BUFFER",
+      "tts": "",
+      "media": null
+    },
+    {
       "id": "CALM",
-      "stage_index": 4,
+      "stage_index": 7,
       "segment_label": "CALM",
       "kind": "emotion",
       "duration_s": 60,
@@ -69,12 +100,23 @@
         "type": "video",
         "src": "/static/protocol/videos/calm.webm",
         "poster": "/static/protocol/images/calm.jpg",
-        "image": "/static/protocol/images/calm.jpg"
+        "image": "/static/protocol/images/calm.jpg",
+        "audio": "/static/protocol/audio/calm.ogg"
       }
     },
     {
+      "id": "BUFFER_AFTER_CALM",
+      "stage_index": 8,
+      "segment_label": "INTER_STAGE_BUFFER",
+      "kind": "inter_stage_buffer",
+      "duration_s": 5,
+      "prompt": "BUFFER",
+      "tts": "",
+      "media": null
+    },
+    {
       "id": "SAD",
-      "stage_index": 5,
+      "stage_index": 9,
       "segment_label": "SAD",
       "kind": "emotion",
       "duration_s": 60,
@@ -84,12 +126,23 @@
         "type": "video",
         "src": "/static/protocol/videos/sad.webm",
         "poster": "/static/protocol/images/sad.jpg",
-        "image": "/static/protocol/images/sad.jpg"
+        "image": "/static/protocol/images/sad.jpg",
+        "audio": "/static/protocol/audio/sad.ogg"
       }
     },
     {
+      "id": "BUFFER_AFTER_SAD",
+      "stage_index": 10,
+      "segment_label": "INTER_STAGE_BUFFER",
+      "kind": "inter_stage_buffer",
+      "duration_s": 5,
+      "prompt": "BUFFER",
+      "tts": "",
+      "media": null
+    },
+    {
       "id": "FEAR",
-      "stage_index": 6,
+      "stage_index": 11,
       "segment_label": "FEAR",
       "kind": "emotion",
       "duration_s": 60,
@@ -99,12 +152,23 @@
         "type": "video",
         "src": "/static/protocol/videos/fear.webm",
         "poster": "/static/protocol/images/fear.jpg",
-        "image": "/static/protocol/images/fear.jpg"
+        "image": "/static/protocol/images/fear.jpg",
+        "audio": "/static/protocol/audio/fear.ogg"
       }
     },
     {
+      "id": "BUFFER_AFTER_FEAR",
+      "stage_index": 12,
+      "segment_label": "INTER_STAGE_BUFFER",
+      "kind": "inter_stage_buffer",
+      "duration_s": 5,
+      "prompt": "BUFFER",
+      "tts": "",
+      "media": null
+    },
+    {
       "id": "SIMULATOR_SETUP_1",
-      "stage_index": 7,
+      "stage_index": 13,
       "segment_label": "SIMULATOR_SETUP_PAUSE",
       "kind": "setup",
       "duration_s": null,
@@ -115,7 +179,7 @@
     },
     {
       "id": "DRIVING_HIGH_TRAFFIC_RAIN",
-      "stage_index": 8,
+      "stage_index": 14,
       "segment_label": "DRIVING_HIGH_TRAFFIC_RAIN",
       "kind": "driving",
       "duration_s": 360,
@@ -125,8 +189,18 @@
       "media": null
     },
     {
+      "id": "BUFFER_AFTER_DRIVING_HIGH_TRAFFIC_RAIN",
+      "stage_index": 15,
+      "segment_label": "INTER_STAGE_BUFFER",
+      "kind": "inter_stage_buffer",
+      "duration_s": 5,
+      "prompt": "BUFFER",
+      "tts": "",
+      "media": null
+    },
+    {
       "id": "SIMULATOR_SETUP_2",
-      "stage_index": 9,
+      "stage_index": 16,
       "segment_label": "SIMULATOR_SETUP_PAUSE",
       "kind": "setup",
       "duration_s": null,
@@ -137,7 +211,7 @@
     },
     {
       "id": "DRIVING_LOW_TRAFFIC_CLEAR",
-      "stage_index": 10,
+      "stage_index": 17,
       "segment_label": "DRIVING_LOW_TRAFFIC_CLEAR",
       "kind": "driving",
       "duration_s": 360,
@@ -147,28 +221,58 @@
       "media": null
     },
     {
+      "id": "BUFFER_AFTER_DRIVING_LOW_TRAFFIC_CLEAR",
+      "stage_index": 18,
+      "segment_label": "INTER_STAGE_BUFFER",
+      "kind": "inter_stage_buffer",
+      "duration_s": 5,
+      "prompt": "BUFFER",
+      "tts": "",
+      "media": null
+    },
+    {
       "id": "EYE_CLOSED_POST",
-      "stage_index": 11,
+      "stage_index": 19,
       "segment_label": "EYE_CLOSED_POST",
       "kind": "baseline",
-      "duration_s": 120,
+      "duration_s": 60,
       "prompt": "EYE CLOSED",
       "tts": "Eye closed.",
       "media": null
     },
     {
+      "id": "BUFFER_AFTER_EYE_CLOSED_POST",
+      "stage_index": 20,
+      "segment_label": "INTER_STAGE_BUFFER",
+      "kind": "inter_stage_buffer",
+      "duration_s": 5,
+      "prompt": "BUFFER",
+      "tts": "",
+      "media": null
+    },
+    {
       "id": "EYE_OPEN_POST",
-      "stage_index": 12,
+      "stage_index": 21,
       "segment_label": "EYE_OPEN_POST",
       "kind": "baseline",
-      "duration_s": 120,
+      "duration_s": 60,
       "prompt": "EYE OPEN",
       "tts": "Eye open.",
       "media": null
     },
     {
+      "id": "BUFFER_AFTER_EYE_OPEN_POST",
+      "stage_index": 22,
+      "segment_label": "INTER_STAGE_BUFFER",
+      "kind": "inter_stage_buffer",
+      "duration_s": 5,
+      "prompt": "BUFFER",
+      "tts": "",
+      "media": null
+    },
+    {
       "id": "COMPLETED",
-      "stage_index": 13,
+      "stage_index": 23,
       "segment_label": "",
       "kind": "completion",
       "duration_s": null,
@@ -176,5 +280,9 @@
       "tts": "Thank you. Recording complete.",
       "media": null
     }
-  ]
+  ],
+  "audio": {
+    "enabled": true,
+    "volume": 0.85
+  }
 }

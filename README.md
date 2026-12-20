@@ -1,559 +1,633 @@
-# NeuroDrive
+<div align="center">
 
-> **FYP2 start here:** see [`FYP2_START_HERE.md`](FYP2_START_HERE.md), the
-> [`study/`](study/README.md) pack, and the
-> [`docs/paper/`](docs/paper/README.md) IEEE draft.
+# 🧠 NeuroDrive
+
+### Real-time EEG anxiety monitoring for driving-simulator research
+
+**Muse headset → live qEEG dashboard → guided City Car Driving 2.0 session → labelled study dataset → pre-registered LOSO model**
+
+![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
+![Flask + Socket.IO](https://img.shields.io/badge/Flask-Socket.IO-000000?logo=flask&logoColor=white)
+![Muse S Athena](https://img.shields.io/badge/EEG-Muse%20S%20Athena-ff69b4)
+![City Car Driving 2.0](https://img.shields.io/badge/Simulator-City%20Car%20Driving%202.0-2ea043)
+![Tests](https://img.shields.io/badge/tests-100%20passing-2ea043)
+
+**Final Year Project · IIUM Computer Science (Data Science)**
+
+</div>
+
+> **FYP2 start here:** [`FYP2_START_HERE.md`](FYP2_START_HERE.md) · [`study/`](study/README.md) study pack · [`docs/paper/`](docs/paper/README.md) IEEE draft.
 >
-> **Documentation status:** the running system now uses City Car Driving 2.0.
-> The study protocol (`study/`) and IEEE draft (`docs/paper/`) still mention
-> MetaDrive and must be updated before data collection or submission.
+> **Simulator note:** the running system uses **City Car Driving 2.0**. Some historical MetaDrive references remain in `study/` and `docs/paper/` — align them before data collection/submission.
 
-NeuroDrive is a final year project for real-time EEG-based anxiety monitoring.
-It reads Muse headset data through an LSL stream, estimates anxiety from qEEG
-band-power ratios, streams live metrics to a browser dashboard, and records raw
-EEG, features, event markers, and session metadata for later analysis.
+**Quick links:** [Quick Start](#quick-start) · [How It Works](#how-it-works) · [Protocol](#the-participant-session) · [Review & Study Model](#review-dashboard--study-pipeline) · [Data & Files](#data--files) · [Documentation](#documentation-map)
 
-The project can also run without a headset using a simulation mode, which makes
-testing and demonstrations possible when Muse hardware or a streaming backend is
-not available.
+---
 
-## Current Architecture
+## What Is NeuroDrive?
 
-NeuroDrive is currently a web-first Flask application.
+NeuroDrive is a final-year project for **real-time EEG-based anxiety monitoring**. It reads Muse headset data through Lab Streaming Layer (LSL), estimates a non-clinical anxiety signal from qEEG band-power ratios, streams live metrics to a browser dashboard, and records raw EEG, features, markers, simulator events, and session metadata for research.
 
-```text
-Muse Headband + muselsl (Muse 2) or OpenMuse (Muse S Athena)
-        |
-        v
-Lab Streaming Layer (pylsl)
-        |
-        v
-app.py / LiveSessionManager (neurodrive/live_session.py)
-        |
-        +--> raw EEG writer in data/raw/
-        +--> qEEG feature extraction (neurodrive/features.py)
-        +--> qEEG anxiety estimator in utils/anxiety_calculator.py
-        +--> feature + marker writers in data/raw/
-        +--> Socket.IO real-time events
-                 |
-                 +--> Browser dashboard (templates/fypdashboard.html)
-                 +--> In-game HUD (templates/hud_overlay.html, /hud)
+It can run with a real headset (Muse S Athena via OpenMuse, or Muse 2 via muselsl) or without hardware using **simulation mode** for demos and testing.
 
-Logitech G29
-        |
-        v
-tools/game_event_bridge.py
-        +--> /api/marker (shared LSL clock)
-        +--> data/raw/<session>_game_events.csv
-        +--> data/raw/<session>_telemetry.csv
+| Layer | What NeuroDrive does |
+|---|---|
+| 🎧 **Sense** | Reads 4-channel EEG (`AF7`, `AF8`, `TP9`, `TP10`), reconnects automatically, and shows signal quality live |
+| 🧮 **Understand** | Computes qEEG band powers, ratios, and a 0–100 non-clinical anxiety estimate |
+| 🎬 **Guide** | Runs a semi-autonomous protocol with prompts, emotion videos, original stereo audio, TTS, timers, and two manual driving-scenario gates |
+| 🚗 **Drive** | Logs Logitech G29 controls and driving events while a compact HUD floats over City Car Driving 2.0 |
+| 📝 **Review** | Labels sessions, completes questionnaires, compares Ready sessions, exports the frozen dataset, and runs the study analysis |
+| 📈 **Learn** | Evaluates a pre-registered LOSO calm-vs-stress model with participant-level validation |
 
-START_NEURODRIVE.bat -> start.py -> tools/session_runner.py
-        owns the dashboard, OpenMuse/muselsl, HUD, and bridge
-        and stops them all when the dashboard stops
-```
+### ✨ What’s new in this build
 
-### Main Components
+- ⏱️ **Ten 5-second inter-stage buffers** — one after every timed data-collection stage. Buffers are silent, have their own timer, CSV label (`INTER_STAGE_BUFFER`), stage index, and transition markers.
+- 🎧 **Original stereo stage audio** — played by one server-side player (`neurodrive/audio.py`) while videos remain visually muted to prevent double/blocked audio.
+- 👁️ **60-second eye baselines** — all four eye-closed/open blocks are 60 s; every other original duration is unchanged.
+- 🪟 **Compact in-game HUD** — top-center prompt banner, mini HUD, and a clickable bottom control bar with Pause/Play, Next Stage, Start Scenario, Hide HUD, and Exit.
+- 🏷️ **Actual session names in Review** — Library, Session Review, and Compare show saved names such as `mainmin`, while exports keep pseudonymous aliases (`P01`, `P02`, ...).
+- ✅ **100 passing tests** — protocol timing/buffers, audio, CSV alignment, review catalog, HUD tools, and study model tests.
 
-- `app.py` - Flask + Socket.IO server and REST API.
-- `neurodrive/live_session.py` - continuous session engine: LSL inlet, raw EEG,
-  live features, markers, reconnect logic, and metadata.
-- `neurodrive/features.py` - per-channel filtering, Welch PSD, relative bands,
-  theta/beta, alpha/theta, and frontal alpha asymmetry.
-- `START_NEURODRIVE.bat` - one-click Windows launcher for Muse 2 (muselsl), Muse S Athena (OpenMuse), demo mode, and the review dashboard. It installs the HUD dependencies too.
-- `start.py` - interactive launcher: session ID, headset choice, review option, and the expected workflow.
-- `START_REVIEW.bat` - opens the review dashboard directly without a headset.
-- `tools/session_runner.py` - one owner for the dashboard, HUD, event bridge, and OpenMuse/muselsl; cleans everything up when the dashboard stops and offers the session review.
-- `tools/start_muselsl.py` - stream preflight for Muse 2; calls the shared runner.
-- `tools/start_stream.py` - stream preflight for Muse S Athena; calls the shared runner.
-- `tools/hud_overlay.py` + `templates/hud_overlay.html` - transparent, click-through game HUD with CALM/STRESS/BASELINE segment hotkeys.
-- `tools/game_event_bridge.py` - G29 hard-brake/steering/lift-off events and 50 Hz control logging.
-- `tools/review_app.py` + `templates/review_*.html` + `review_assets/` - standalone Session Library & Review dashboard on port `8000`: timeline, labels, questionnaires, compare, model results, export/training jobs. Plotly is vendored locally.
-- `neurodrive/session_catalog.py` - session discovery, auto-segments, label/alias sidecars, quality flags, manifest, and timeline payload.
-- `neurodrive/questionnaires.py` - STAI-6, SAM, NASA-TLX, SSQ-style and post-condition scoring.
-- `analysis/export_study_dataset.py` - Ready sessions -> frozen `data/processed/study_v1/` dataset + manifest.
-- `analysis/manipulation_check.py` - H1 manipulation check (STAI-6, SAM arousal/valence, supporting measures).
-- `analysis/train_study_model.py` - pre-registered LOSO model, CI, permutation test, secondary analyses, figures.
-- `run.py` - quick launcher for the real headset server on port `5000`.
-- `withouttheadband.py` - simulation server on port `5001`.
-- `utils/anxiety_calculator.py` - qEEG band-ratio anxiety estimate logic.
-- `templates/fypdashboard.html` - active live dashboard with session naming,
-  Start/End markers, reconnect status, live trend, and the Stop NeuroDrive action.
-- `templates/fypdashboard_legacy.html` - previous dashboard used by simulation mode.
-- `static.py` - routes for serving CSV data and artifact files.
-- `config/` - `hud.json` (layout, hotkeys), `game_events.json` (axes, thresholds), `labels.json` (conditions/tags/feelings), `study_model.json` (features, C grid, seeds, bootstrap/permutation settings).
-- `data/raw/` - immutable raw EEG, features, markers, game events, telemetry.
-- `data/labels/` - researcher labels, questionnaires, aliases (`aliases.json`).
-- `data/processed/` - epoch features and the frozen `study_v1/` dataset.
-- `data/metadata/` - session manifest and job logs.
-- `docs/` - setup guides, architecture notes, HUD/review/study guides, and EEG reference text.
-- `artifacts/` - model outputs (`artifacts/models/study_v1/`), reports, and generated assets.
-- `archive/` - legacy root files, old docs, backups, and legacy models/trainer kept for reference.
+---
 
-## Anxiety Estimation
+## Quick Start
 
-The runtime does not treat an incoming anxiety channel as the final result.
-Instead, it calculates a non-clinical heuristic estimate from EEG band powers:
+| I want to… | Do this | Notes |
+|---|---|---|
+| 🎥 **Record a participant** | Double-click **`START_NEURODRIVE.bat`** | One-click Windows launcher; choose Muse S Athena (OpenMuse) or Muse 2 |
+| 📚 **Review saved sessions** | Double-click **`START_REVIEW.bat`** | Runs at `http://127.0.0.1:8000`; no headset or game needed |
+| 🧪 **Try without hardware** | `START_NEURODRIVE.bat` → option `3` | Simulation uses the legacy dashboard/API on port `5001` |
+| ✅ **Run the tests** | `.venv\Scripts\python.exe -m unittest discover -s tests` | Current suite: **100 tests** |
 
-- Theta/Beta ratio
-- inverse Alpha/Sum ratio
-- fast-wave dominance using beta, or gamma as a proxy when beta is unavailable
-- slow-wave contribution from delta and theta
+### 🚀 One-click Windows launcher
 
-The result includes:
+Double-click **`START_NEURODRIVE.bat`** in the project root. On first run it:
 
-- `anxiety` score from `0` to `100`
-- `anxiety_label`: `low`, `medium`, `high`, or `no signal`
-- `anxiety_method`
-- diagnostic ratios saved to CSV
-
-Important: this is a research-aligned demo estimate, not a clinically validated
-diagnostic model. Clinical-grade classification would require validated
-preprocessing, artifact rejection, PSD extraction, and labelled psychological
-ground truth.
-
-## Requirements
-
-On Python 3.12, install the full stack (including muselsl for Muse 2):
-
-```bash
-pip install -r requirements.txt
-```
-
-OpenMuse requires Python 3.12 or newer.
-
-On Python 3.13/3.14, the full `requirements.txt` cannot be installed because
-its pinned versions (for example `numpy==1.26.4`) have no wheels for those
-versions. Use the Athena-only file instead:
-
-```bash
-pip install -r requirements-athena.txt
-```
-
-For Muse S Athena, install OpenMuse separately (required for both cases):
-
-```bash
-pip install https://github.com/DominiqueMakowski/OpenMuse/zipball/main
-```
-
-The in-game HUD needs PySide6 and pygame. The one-click launcher installs the
-`requirements-overlay.txt` set automatically. For a manual environment:
-
-```bash
-pip install -r requirements-overlay.txt
-```
-
-The review dashboard and study model use packages already in `requirements.txt`
-(Flask, pandas, numpy, scipy, scikit-learn, matplotlib). Plotly is vendored in
-`review_assets/plotly.min.js`, so the review dashboard works offline.
-
-The Muse headset should be on, nearby, and not paired through Windows Bluetooth
-settings. Run only one backend at a time (`muselsl` or `OpenMuse`).
-
-On Windows, OpenMuse is installed into the per-user Python `Scripts` folder,
-which is not on `PATH` by default. `start.py` and `tools/start_stream.py` now
-look there automatically. If you run OpenMuse manually, either add
-`%APPDATA%\Python\Python3XX\Scripts` to `PATH` or call the executable with its
-full path.
-
-## Running The Project
-
-### One-Click Launcher (Windows)
-
-Double-click `START_NEURODRIVE.bat` in the project root. On the first run it:
-
-1. Finds Python 3.12+ (or downloads and installs Python 3.12.10 for the
-   current user).
+1. Finds Python 3.12+ (or downloads and installs Python 3.12.10 for the current user).
 2. Creates a project-local `.venv`.
-3. Installs the full requirements on Python 3.12 (Muse 2 + Athena), or the
-   Athena-only set on Python 3.13/3.14.
+3. Installs full requirements on Python 3.12 (Muse 2 + Athena), or the Athena-only set on Python 3.13/3.14.
 4. Installs the tested OpenMuse 0.1.8 build from GitHub.
-5. Installs the HUD dependencies from `requirements-overlay.txt` (PySide6 and
-   pygame) if they are missing.
-6. Starts `start.py`, which asks for the session ID and the headset choice.
+5. Installs HUD dependencies (`PySide6`, `pygame`) from `requirements-overlay.txt` if missing.
+6. Starts `start.py`, which asks for the session ID and headset choice.
 
-Internet access is required on the first run. Later runs reuse `.venv` and do
-not download anything again. The `.venv` is machine-specific and can be large
-(about 500 MB); when copying the project to another PC, you can delete `.venv`
-first to keep the copy small. The launcher detects a broken/missing environment
-and rebuilds it automatically.
+> Internet access is required on the first run. Later runs reuse `.venv`. The `.venv` is machine-specific and can be large (~500 MB); delete it before copying the project to another PC. The launcher detects a broken environment and rebuilds it automatically.
+>
+> If automatic setup cannot run, the launcher prints the manual download link and tries an existing system Python as a fallback.
 
-If Python cannot be installed automatically or the network is unavailable, the
-launcher prints the manual download link and tries an existing system Python as
-a fallback. It cannot guarantee success on a machine with no internet access,
-no permission to install software, or no writable disk space.
+**Launcher menu:**
 
-After setup, the same menu as `start.py` appears:
+- `1` — Muse 2 / legacy Muse via muselsl (recommended for `Muse-2474`)
+- `2` — Muse S Athena via OpenMuse
+- `3` — simulation mode without a headband
+- `4` — review recorded sessions (Session Library, no headset needed)
+- `5` — exit
 
-- `1` - Muse 2 / legacy Muse via muselsl (recommended for `Muse-2474`).
-- `2` - Muse S Athena via OpenMuse.
-- `3` - simulation mode without a headband.
-- `4` - review recorded sessions (Session Library, no headset needed).
-- `5` - exit.
+The launcher is local process automation only. It is not a CI/CD pipeline and does not build, test, or deploy to a remote service.
 
-The launcher is local process automation only. It is not a CI/CD pipeline and
-does not build, test, or deploy code to a remote service.
+### 🛠️ Manual launcher & requirements
 
-### Manual Launcher
-
-After the one-click launcher has created `.venv`, use that environment:
+After the one-click launcher has created `.venv`, start manually with:
 
 ```powershell
 .\.venv\Scripts\python.exe start.py
 ```
 
-Choose the same options: `1` muselsl, `2` OpenMuse, `3` simulation, `4` exit.
+**Environment requirements**
 
-To use OpenMuse from a custom location, set `NEURODRIVE_OPENMUSE` to the full
-path of `OpenMuse.exe`. The one-click launcher sets this automatically.
+| Python | Install |
+|---|---|
+| 3.12 | `pip install -r requirements.txt` (full Muse 2 + Athena stack) |
+| 3.13 / 3.14 | `pip install -r requirements-athena.txt` (Athena-only; pinned full requirements such as `numpy==1.26.4` have no wheels here) |
 
-### Using the live dashboard + game HUD
+For Muse S Athena, install OpenMuse separately:
 
-1. Start `START_NEURODRIVE.bat` and choose the Muse S Athena option (or Muse 2
-   for a legacy Muse).
-2. Enter the session ID (for example `P01_S01`); press Enter to use a timestamp.
-3. Turn on the headset and press Enter. The launcher waits for
-   `Muse stream detected`, starts the session automatically, and then starts the
-   HUD and G29 bridge.
-4. The dashboard opens automatically when the EEG stream connects and switches
-   to the **semi-autonomous protocol view**: a 10-second `CONNECTED_BUFFER`
-   countdown, then the eye-closed/open and emotion stages (HAPPY / CALM / SAD /
-   FEAR videos) advance on their own, pausing at the two manual simulator setup
-   gates where you click **Start Scenario 1** and **Start Scenario 2**. The view
-   shows the huge prompt, stage timer, and a live 4-channel EEG graph; the HUD
-   overlay mirrors the prompts in a large dark layer with TTS announcements.
-   After `EYE_OPEN_POST`, the session is saved automatically at `COMPLETED`
-   (THANK YOU screen). See [`docs/PROTOCOL.md`](docs/PROTOCOL.md) and edit all
-   timings/prompts in `config/protocol.json`.
-   Click **Details** in the top bar for the original detailed panels; the choice
-   is remembered in the browser. Launch City Car Driving 2.0 in **Borderless
-   Windowed** mode; the HUD sits on top and ignores mouse input.
-5. Press **Start Segment** when the driving block begins and **End Segment**
-   when it ends. Recording continues between segments.
-6. Press **End Session** to save and keep the dashboard open for the next
-   participant, or **Stop NeuroDrive** to save and stop the dashboard, HUD,
-   bridge, and OpenMuse. The game is never closed by NeuroDrive.
-7. Use **Download ZIP** to collect the raw EEG, features, markers, game events,
-   and telemetry.
-8. Review the session with `START_REVIEW.bat` (or launcher option `4`): label
-   the segments, complete the questionnaires, export the dataset, and run the
-   pre-registered model analysis.
+```bash
+pip install https://github.com/DominiqueMakowski/OpenMuse/zipball/main
+```
 
-HUD hotkeys (global, work while the game has focus):
+HUD dependencies (installed automatically by the one-click launcher):
+
+```bash
+pip install -r requirements-overlay.txt
+```
+
+The review dashboard and study model use packages already in `requirements.txt` (Flask, pandas, numpy, scipy, scikit-learn, matplotlib). Plotly is vendored in `review_assets/plotly.min.js`, so Review works offline.
+
+> **Muse tip:** keep the headset on and nearby, and **not paired in Windows Bluetooth settings**. Run only one backend at a time (`muselsl` or `OpenMuse`).
+>
+> On Windows, OpenMuse installs into `%APPDATA%\Python\Python3XX\Scripts`, which is not on `PATH` by default. `start.py` and `tools/start_stream.py` check there automatically. To use a custom location, set `NEURODRIVE_OPENMUSE` to the full path of `OpenMuse.exe`.
+
+---
+
+## How It Works
+
+NeuroDrive is a web-first Flask application with one live-session engine, one central protocol state machine, and two local dashboards (live + review).
+
+```text
+Muse S Athena (OpenMuse)  /  Muse 2 (muselsl)
+                    │  LSL via pylsl
+                    ▼
+      LiveSessionManager  (neurodrive/live_session.py)
+        ├─ raw EEG + qEEG features + markers + session JSON  →  data/raw/
+        ├─ ProtocolStateMachine (config/protocol.json)
+        │    └─ timers · prompts · media · TTS · buffers · study markers
+        ├─ StageAudioPlayer (neurodrive/audio.py, server-side stereo audio)
+        └─ Socket.IO real-time events
+             ├─► Browser dashboard (templates/fypdashboard.html)
+             ├─► Compact stage banner (/stage-overlay) + HUD (/hud)
+             └─► Flask API (app.py)  ◄── G29 bridge / City Car Driving 2.0
+
+Logitech G29  →  tools/game_event_bridge.py
+        ├─ hard-brake / steering / lift-off events  →  <session>_game_events.csv
+        └─ continuous controls at 50 Hz              →  <session>_telemetry.csv
+
+START_NEURODRIVE.bat → start.py → tools/session_runner.py
+        owns dashboard + HUD + bridge + OpenMuse/muselsl
+        stops everything cleanly when NeuroDrive stops; the game stays open
+
+START_REVIEW.bat → tools/review_app.py  (127.0.0.1:8000)
+        data/raw + data/labels → frozen dataset → pre-registered LOSO analysis
+```
+
+### 🧩 Main pieces
+
+| Component | Superpower |
+|---|---|
+| `app.py` | Flask + Socket.IO server and live REST API |
+| `neurodrive/live_session.py` | Continuous session engine: LSL inlet, EEG writer, features, markers, reconnect loop, metadata |
+| `neurodrive/protocol.py` | Exact-deadline protocol state machine with pause/resume/next/exit and manual gates |
+| `neurodrive/audio.py` | Single server-side stereo audio player for emotion stages |
+| `neurodrive/features.py` | Per-channel filtering, Welch PSD, relative bands, TBR, alpha/sum, frontal alpha asymmetry |
+| `neurodrive/session_catalog.py` | Session discovery, auto-segments, labels/aliases, quality flags, manifest, timeline payload |
+| `neurodrive/questionnaires.py` | STAI-6, SAM, NASA-TLX, SSQ-style and post-condition scoring |
+| `templates/fypdashboard.html` | Live dashboard: protocol view, 4-channel EEG graph, session naming, metrics, details/simple view |
+| `templates/hud_overlay.html` + `tools/hud_overlay.py` | Transparent click-through HUD, compact prompt banner, and protocol control bar over City Car Driving 2.0 |
+| `tools/game_event_bridge.py` | G29 event detection + 50 Hz control telemetry on the shared LSL clock |
+| `tools/session_runner.py` | One owner for dashboard, HUD, event bridge, and OpenMuse/muselsl |
+| `tools/review_app.py` + `templates/review_*.html` + `review_assets/` | Standalone Session Library & Review dashboard on port `8000` |
+| `analysis/export_study_dataset.py` | Ready sessions → frozen `data/processed/study_v1/` dataset + manifest |
+| `analysis/manipulation_check.py` | H1 manipulation check (STAI-6, SAM arousal/valence, supporting measures) |
+| `analysis/train_study_model.py` | Pre-registered LOSO model, confidence intervals, permutation test, secondary analyses, figures |
+
+### 🧮 The anxiety estimate
+
+The runtime does **not** treat an incoming anxiety channel as the final answer. It calculates a non-clinical heuristic estimate from EEG band powers:
+
+- Theta/Beta ratio
+- Inverse Alpha/Sum ratio
+- Fast-wave dominance using beta (or gamma as a proxy when beta is unavailable)
+- Slow-wave contribution from delta and theta
+
+Each live feature row reports `anxiety` (`0–100`), `anxiety_label` (`low`, `medium`, `high`, or `no signal`), `anxiety_method`, and diagnostic ratios saved to CSV.
+
+> **Important research note:** this is a research-aligned demo estimate, **not** a clinically validated diagnostic model. The live anxiety value is an outcome shown in the dashboard/timeline — it is **never** a model input or training label. Self-report questionnaires (STAI-6, SAM) are the manipulation check; the ground-truth model labels are the experimental CALM/STRESS driving segments.
+
+---
+
+## The Participant Session
+
+A NeuroDrive session is a guided ride, not a blank recorder.
+
+1. **Name + connect** — enter the session name, turn on the headset, and wait for `Muse stream detected`. Recording starts automatically when the EEG stream connects.
+2. **Guided protocol** — the dashboard switches to the dark in-tab **Protocol view** with a huge prompt, stage timer/progress bar, emotion media, setup button, and live 4-channel EEG graph.
+3. **Manual simulator gates** — when prompted, configure the scenario in City Car Driving 2.0 and click **Start Scenario 1** or **Start Scenario 2** in the dashboard or HUD control bar.
+4. **Auto-save** — after `EYE_OPEN_POST` and its final 5-second buffer, `COMPLETED` writes `SESSION_END`, flushes/closes files, and shows **THANK YOU** with Download ZIP and Open Session Review buttons.
+5. **Review** — open Review, check the timeline, label CALM/STRESS and other segments, complete questionnaires, then export/train.
+
+### 🎬 Session timeline
+
+```text
+START
+  │
+  ▼
+CONNECTED_BUFFER (10 s)  ← restarts cleanly if the EEG stream drops early
+  │
+  ▼
+Phase A · eyes + emotion slides
+  EYE_CLOSED_PRE (60 s) → buffer (5 s)
+  → EYE_OPEN_PRE (60 s) → buffer (5 s)
+  → HAPPY (60 s)        → buffer (5 s)
+  → CALM (60 s)         → buffer (5 s)
+  → SAD (60 s)          → buffer (5 s)
+  → FEAR (60 s)         → buffer (5 s)
+  │
+  ▼
+⏸ SIMULATOR_SETUP_1   ← manual: configure high traffic + heavy rain, click Start Scenario 1
+  │
+  ▼
+DRIVING_HIGH_TRAFFIC_RAIN (360 s) → buffer (5 s)
+  │
+  ▼
+⏸ SIMULATOR_SETUP_2   ← manual: configure low traffic + clear, click Start Scenario 2
+  │
+  ▼
+DRIVING_LOW_TRAFFIC_CLEAR (360 s) → buffer (5 s)
+  │
+  ▼
+  EYE_CLOSED_POST (60 s) → buffer (5 s)
+  → EYE_OPEN_POST (60 s) → buffer (5 s)
+  │
+  ▼
+COMPLETED · auto-save ✅
+```
+
+**The buffer rule:** every timed data-collection stage ends with a silent 5-second `INTER_STAGE_BUFFER` (`kind: inter_stage_buffer`, prompt `BUFFER`). Buffers have no video, audio, or TTS; they have their own countdown, CSV label, stage index, and markers. There is no extra buffer after `CONNECTED_BUFFER` or immediately after clicking **Start Scenario 1/2**.
+
+- **Exact timers:** transitions use scheduled deadlines, so late scheduler ticks do not accumulate drift.
+- **CSV labels stay aligned:** every raw EEG row is labelled from the sample’s own LSL timestamp against stage history; buffer rows never bleed into adjacent stages.
+- **Driving study markers:** `DRIVING_HIGH_TRAFFIC_RAIN` emits `STRESS_START/END`; `DRIVING_LOW_TRAFFIC_CLEAR` emits `CALM_START/END`. The driving END marker fires before the following buffer, so buffers never enter driving segments. The emotion `CALM` stage never emits a study `CALM` marker.
+- **Original audio:** stereo audio for `HAPPY/CALM/SAD/FEAR` plays through one server-side pygame mixer; videos stay visually muted to avoid double audio or browser autoplay blocks. Audio pauses/resumes with Pause/Play and stops immediately on stage end, Next Stage, Exit, completion, or session stop.
+- **TTS:** stage announcements use Windows SAPI (`System.Speech` via PowerShell, no extra pip package). Only original stages announce; buffers are silent.
+
+<details>
+<summary><b>📋 Full protocol table (24 configured states including COMPLETED)</b></summary>
+
+| # | Stage id | CSV `segment_label` | Duration | Advance |
+|---:|---|---|---:|---|
+| 0 | `CONNECTED_BUFFER` | `CONNECTED_BUFFER` | 10 s | Auto |
+| 1 | `EYE_CLOSED_PRE` | `EYE_CLOSED_PRE` | 60 s | Auto |
+| 2 | `BUFFER_AFTER_EYE_CLOSED_PRE` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 3 | `EYE_OPEN_PRE` | `EYE_OPEN_PRE` | 60 s | Auto |
+| 4 | `BUFFER_AFTER_EYE_OPEN_PRE` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 5 | `HAPPY` | `HAPPY` | 60 s | Auto + video |
+| 6 | `BUFFER_AFTER_HAPPY` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 7 | `CALM` | `CALM` | 60 s | Auto + video |
+| 8 | `BUFFER_AFTER_CALM` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 9 | `SAD` | `SAD` | 60 s | Auto + video |
+| 10 | `BUFFER_AFTER_SAD` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 11 | `FEAR` | `FEAR` | 60 s | Auto + video |
+| 12 | `BUFFER_AFTER_FEAR` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 13 | `SIMULATOR_SETUP_1` | `SIMULATOR_SETUP_PAUSE` | Paused | **Start Scenario 1** button |
+| 14 | `DRIVING_HIGH_TRAFFIC_RAIN` | `DRIVING_HIGH_TRAFFIC_RAIN` | 360 s | Auto |
+| 15 | `BUFFER_AFTER_DRIVING_HIGH_TRAFFIC_RAIN` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 16 | `SIMULATOR_SETUP_2` | `SIMULATOR_SETUP_PAUSE` | Paused | **Start Scenario 2** button |
+| 17 | `DRIVING_LOW_TRAFFIC_CLEAR` | `DRIVING_LOW_TRAFFIC_CLEAR` | 360 s | Auto |
+| 18 | `BUFFER_AFTER_DRIVING_LOW_TRAFFIC_CLEAR` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 19 | `EYE_CLOSED_POST` | `EYE_CLOSED_POST` | 60 s | Auto |
+| 20 | `BUFFER_AFTER_EYE_CLOSED_POST` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 21 | `EYE_OPEN_POST` | `EYE_OPEN_POST` | 60 s | Auto |
+| 22 | `BUFFER_AFTER_EYE_OPEN_POST` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 23 | `COMPLETED` | — (recording stopped) | — | Auto-finalize |
+
+The former Numerical Stroop stage is not part of this protocol. Every value is editable in `config/protocol.json`; see [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
+
+</details>
+
+### 🎮 Controls & HUD
+
+The dashboard protocol top bar and the floating HUD control bar provide **Pause/Play**, **Next Stage**, **Start Scenario** (when paused at a setup gate), **Hide HUD**, and **Exit**.
+
+- **Pause / Play** — freezes/resumes the timer, video, and original stage audio from the exact remaining time. During a user pause, CSV rows keep the current stage label/index and `PROTOCOL_<STAGE>_PAUSE/RESUME` markers record the interval.
+- **Next Stage** — ends the current stage at the click timestamp and starts the next stage with its full timer (including entering the next 5-second buffer).
+- **Exit** — confirms, writes an `exit` end transition and `PROTOCOL_EXIT`, saves/finalizes the session, hides the overlay, and returns to the normal dashboard.
+- **Hide HUD / dismissal** — **Hide HUD** or `Esc` on the focused control bar hides overlay windows without stopping recording; `Ctrl+Alt+3` toggles hidden/restore; overlay windows auto-dismiss on protocol exit/completion.
+- **City Car Driving 2.0** is launched manually by you and is **never closed** by NeuroDrive. Run it in **Borderless Windowed** mode. The HUD is a separate transparent click-through window and never modifies game files.
+
+**HUD hotkeys (global, work while the game has focus):**
 
 | Hotkey | Action |
-| --- | --- |
+|---|---|
 | `Ctrl+Alt+1` | Participant HUD |
 | `Ctrl+Alt+2` | Researcher panel |
-| `Ctrl+Alt+3` | Hide HUD (recording continues) |
+| `Ctrl+Alt+3` | Toggle HUD hidden/restore (recording continues) |
 | `Ctrl+Alt+C` | Start / end CALM segment |
 | `Ctrl+Alt+X` | Start / end STRESS segment |
 | `Ctrl+Alt+B` | Start / end BASELINE segment |
 | `Ctrl+Alt+S` | Start / end segment (`CALM` default) |
 | `Ctrl+Alt+M` | Custom marker |
 
-The HUD is a separate transparent window; the game files are not modified. See
-[`docs/HUD_OVERLAY.md`](docs/HUD_OVERLAY.md) for setup, troubleshooting, and the
-research-validity note.
+The HUD is a compact top-center stage banner + mini HUD + bottom-center control bar; the dark full prompt view stays inside the browser tab. See [`docs/HUD_OVERLAY.md`](docs/HUD_OVERLAY.md) for setup, troubleshooting, and research-validity notes.
 
-The dashboard reconnects automatically if Bluetooth or OpenMuse drops. A lost
-stream does not end the session. For Muse S Athena the launcher scans for the
-headset over Bluetooth, streams EEG only, and restarts OpenMuse if it exits or
-stalls; use the **Reconnect Muse** button in the dashboard top bar or run
-`python tools/check_muse_athena.py --doctor` to diagnose drops. See
-[`docs/ATHENA_CONNECTION.md`](docs/ATHENA_CONNECTION.md).
+### 📡 Auto-reconnect
 
-### Review dashboard, labels and study model
+The dashboard starts even when the Muse is off and waits for the stream. A lost stream does **not** end the session or reset timed stage progress; `STREAM_LOST` / `SIGNAL_GAP` markers record what happened. For Muse S Athena, the launcher scans over Bluetooth, streams EEG only by default, and restarts OpenMuse if it exits or stalls.
 
-After **Stop NeuroDrive**, open the review dashboard with `START_REVIEW.bat`
-(or `START_NEURODRIVE.bat` -> `4`). It runs on `http://127.0.0.1:8000` and needs
-no Muse, OpenMuse, or game.
+- Use **Reconnect Muse** in the dashboard top bar for an immediate supervisor reconnect.
+- Diagnose drops with `python tools/check_muse_athena.py --doctor`.
+- More detail: [`docs/ATHENA_CONNECTION.md`](docs/ATHENA_CONNECTION.md).
 
-The review dashboard also opens in a **simple one-screen view** with larger type and no page scroll; click **Details** in the top bar for the original full-length pages (remembered per browser). In simple mode:
+---
 
-1. **Library** - big session cards (8 per page, filters/search) with status, quality, conditions, tags, and flags. Legacy demo data is excluded. **Study pipeline** opens as a slide-over drawer.
-2. **Session Review** - full-height timeline on the left; right panel tabs for **Segments**, **Questionnaires**, **Session labels**, and **Stats & guide**. Label each segment with protocol condition + scenario tags + self-report feeling. EEG anxiety stays an outcome, never a label.
-3. **Save labels** - writes `data/labels/<session>.json`; raw files stay untouched. A session becomes **Ready** when it has valid CALM and STRESS segments (>= 5 min each), quality >= 70% and the required post-calm/post-stress STAI-6 and SAM forms.
-4. **Study pipeline** - *Export training dataset* writes `data/processed/study_v1/` (`dataset.csv`, `questionnaires.csv`, `driving_metrics.csv`, `manifest.json`); *Run study analysis* writes `artifacts/models/study_v1/` and fills the **Model Results** page.
-5. **Compare** - tabbed one-screen views (Paired anxiety | Self-report vs EEG | Quality | Table) for Ready sessions only.
-6. **Model Results** - big headline metric tiles plus tabs (Primary | Manipulation | Per-participant | Secondary | Sensitivity | Exclusions | Run details) after the study analysis has run.
+## Review Dashboard & Study Pipeline
 
-Labels are sidecars; raw recordings are never edited. The dashboard shows
-pseudonymous aliases (`P01`, `P02`, ...); the raw-name mapping stays in
-`data/labels/aliases.json` and is never included in exported datasets. See
-[`docs/REVIEW_DASHBOARD.md`](docs/REVIEW_DASHBOARD.md) and
-[`docs/STUDY_MODEL.md`](docs/STUDY_MODEL.md).
+Open **`START_REVIEW.bat`** (or `START_NEURODRIVE.bat` → `4`). It runs at **`http://127.0.0.1:8000`**, needs no Muse/OpenMuse/game, and only reads saved files. Raw recordings are never modified.
 
-### Muse 2 / Legacy Muse (muselsl)
+```text
+Session Library  →  Session Review  →  Save labels  →  Export dataset  →  Run study analysis  →  Compare / Model Results
+```
 
-The one-click launcher uses the known MAC `00:55:DA:B8:24:74` for `Muse-2474`
-by default. To target a different headset, set `NEURODRIVE_MUSE_ADDRESS` or
-clear it and use `NEURODRIVE_MUSE_NAME`.
+The review dashboard opens in a **simple one-screen view** (larger type, no page scroll); click **Details** in the top bar for full-length pages. The choice is remembered per browser.
 
-1. Confirm the device name or MAC address:
+| Page | What you can do |
+|---|---|
+| 📚 **Session Library** (`/`) | Session cards (8 per page, search/filter), status, quality, conditions, tags, flags, Needs attention queue, Study pipeline drawer |
+| 🔍 **Session Review** (`/session/<id>`) | Full-height timeline (anxiety, quality, bands, G29 controls, events), segment editor, questionnaires, session labels, stats/guide |
+| ⚖️ **Compare** (`/compare`) | Ready sessions only: paired CALM vs STRESS anxiety, self-report vs EEG change, quality bars, comparison table |
+| 📈 **Model Results** (`/results`) | Headline metrics, manipulation check, per-participant results, secondary/sensitivity analyses, exclusions, run details |
+
+**Simple vs details:** simple mode uses big cards and tabbed panels; details mode shows every panel at once. The same toggle appears on the live dashboard.
+
+### ✅ When is a session Ready?
+
+A session becomes **Ready** (eligible for export/analysis) when it has:
+
+- valid **CALM** and **STRESS** segments of at least **5 minutes each**,
+- mean/feature quality with at least **70%** of feature rows at quality ≥ 70,
+- required **post-calm** and **post-stress STAI-6 + SAM** questionnaires complete,
+- no blocking flags (unclosed segments, low quality, short conditions, missing questionnaire),
+- not excluded by the researcher.
+
+Statuses: `Ready`, `Needs labels`, `Needs review`, `Incomplete / test`, `Empty`, `Excluded`.
+
+### 🏷️ Session names, aliases & privacy
+
+- **Review UI shows actual saved session names** from each recording (`session.display_name` in `<session>_session.json`, falling back to the raw session id/folder), e.g. `mainmin`, `imranbetul`, `350petang`.
+- **Export aliases** (`P01`, `P02`, ...) are assigned chronologically in `data/labels/aliases.json`. They remain editable on Session Review as **Export alias (pseudonymous; used in exports)**.
+- **Exports and model outputs contain aliases only** — never `display_name` or raw session names.
+- The local manifest (`data/metadata/session_manifest.csv|json`) records both `display_name` and `alias` for the researcher’s local review workflow.
+- `data/labels/aliases.json` is private (inside gitignored `data/`) — do not share it. The review app binds to `127.0.0.1` only.
+- Raw file names are never modified.
+
+### 🧪 Labels & questionnaires
+
+Each segment carries:
+
+1. **Protocol condition** (ground truth for models): `CALM`, `STRESS`, plus optional `BASELINE`, `BASELINE_EO`, `BASELINE_EC`, `PRACTICE`, `STROOP`, `OTHER`.
+2. **Scenario tags** (multi-select): `calm_traffic`, `heavy_traffic`, `traffic_jam`, `rain`, `night`, `highway`, `attention_task`, `eyes_open`, `eyes_closed`, `happy`, `sad`, `fear` (edit in `config/labels.json`).
+3. **Self-report feeling** (optional): `calm`, `stressed`, `anxious`, `happy`, `sad`, `fear`, `fatigued`, `focused`, `neutral`.
+
+**Questionnaires:** Baseline, Post-calm, Post-stress, and Post-session tabs with STAI-6, SAM, NASA-TLX, SSQ-style checklist, post-condition and post-session questions. Scores update live and are saved in `data/labels/<session>.json`.
+
+- **STAI-6:** 6 items (1–4); reverse items 1, 4, 5; raw 6–24; normalized = raw × 20 / 6.
+- **SAM:** valence and arousal (1–9).
+- **NASA-TLX raw:** mean of six 0–100 subscales.
+- **SSQ-style:** 10 items (0–3); total 0–30; any item ≥ 2 is flagged.
+- Raw responses are stored; scores are always recomputed from raw responses.
+
+### 📦 Study pipeline
+
+Use **Study pipeline** in the Library, or run headlessly:
+
+```powershell
+# 1) Export Ready sessions into the frozen dataset
+.\.venv\Scripts\python.exe analysis\export_study_dataset.py
+
+# 2) Run the H1 manipulation check
+.\.venv\Scripts\python.exe analysis\manipulation_check.py
+
+# 3) Run the pre-registered model analysis (full 1,000 permutations)
+.\.venv\Scripts\python.exe analysis\train_study_model.py
+
+# Faster draft run
+.\.venv\Scripts\python.exe analysis\train_study_model.py --permutations 200 --no-rf
+```
+
+**Pipeline outputs**
+
+- `data/processed/study_v1/`: `dataset.csv` (one row per 2-s epoch, 29 pre-specified features + labels), `questionnaires.csv`, `driving_metrics.csv`, `manifest.json` (hashes, counts, exclusions, settings), and `per_session/<alias>_features.csv`.
+- `artifacts/models/study_v1/`: `metrics.json`, predictions, figures, model, manipulation-check summary, and run manifest.
+
+**Pre-registered analysis:** primary LOSO L2 logistic regression (inner GroupKFold tuning; training-fold-only imputation/scaling), balanced accuracy with participant-level bootstrap CI, block-swap permutation test, 3-class model, personalisation, random forest sensitivity, sensitivity analyses, and exploratory G29 driving correlations. Derived labels: `label_2class` (`CALM`/`STRESS`) and `label_3class` (`CALM`, `STRESS_MODERATE` = first 60 s of stress, `STRESS_HIGH` = remaining stress).
+
+> **Research validity:** the live qEEG anxiety estimate is an outcome, never a feature or training label. Self-report is the manipulation check. Only **Ready** sessions are exported; legacy/demo data is excluded. See [`docs/STUDY_MODEL.md`](docs/STUDY_MODEL.md) and [`docs/REVIEW_DASHBOARD.md`](docs/REVIEW_DASHBOARD.md).
+
+<details>
+<summary><b>🖥️ Manual launch commands for Muse 2, Muse S Athena, and Simulation</b></summary>
+
+#### Muse 2 / legacy Muse (muselsl)
+
+The one-click launcher uses MAC `00:55:DA:B8:24:74` for `Muse-2474` with `--model legacy` by default. Override with `NEURODRIVE_MUSE_ADDRESS`, clear it and set `NEURODRIVE_MUSE_NAME`, or set `NEURODRIVE_MUSELSL_MODEL`.
 
 ```bash
 muselsl list
-```
-
-2. Start the stream using the exact device name:
-
-```bash
 muselsl stream --name Muse-2474 --model legacy
-```
-
-If the name is not found, use the MAC address from `muselsl list`:
-
-```bash
+# or by MAC:
 muselsl stream --address 00:55:DA:B8:24:74 --model legacy
-```
-
-3. In another terminal, start the dashboard:
-
-```bash
+# another terminal:
 python app.py
 ```
 
-Dashboard URL:
+Dashboard: `http://localhost:5000`
 
-```text
-http://localhost:5000
-```
-
-### Muse S Athena (OpenMuse)
+#### Muse S Athena (OpenMuse)
 
 If OpenMuse is already streaming LSL data:
 
 ```bash
 python run.py
-```
-
-or:
-
-```bash
+# or
 python app.py
 ```
 
-The dashboard uses the same URL: `http://localhost:5000`.
+Dashboard: `http://localhost:5000`
 
-### Simulation Mode
+Connection tuning variables: `NEURODRIVE_ATHENA_ADDRESS`, `NEURODRIVE_ATHENA_SENSORS` (default `EEG`), `NEURODRIVE_ATHENA_SCAN`, `NEURODRIVE_ATHENA_AUTO_ADDRESS`, `NEURODRIVE_ATHENA_CONNECT_TIMEOUT`, `NEURODRIVE_ATHENA_STALE_TIMEOUT`. See [`docs/ATHENA_CONNECTION.md`](docs/ATHENA_CONNECTION.md).
+
+#### Simulation mode
 
 ```bash
 python withouttheadband.py
 ```
 
-Dashboard URL:
+Dashboard: `http://localhost:5001`
+
+Simulation generates synthetic delta, theta, alpha, beta, gamma, and heart-rate values through the same anxiety estimator, writes legacy `data/neurodrive_simulation_*.csv` files, and uses the preserved legacy dashboard (`templates/fypdashboard_legacy.html`).
+
+</details>
+
+---
+
+## Data & Files
+
+Raw recordings are immutable. Labels live in sidecars; the review app never edits raw files.
 
 ```text
-http://localhost:5001
+data/
+├─ raw/
+│  ├─ <session>_eeg_raw.csv      # raw EEG + segment_label + stage_index on every row
+│  ├─ <session>_features.csv     # live qEEG features, quality, heuristic anxiety
+│  ├─ <session>_markers.csv      # PROTOCOL_* markers (incl. buffers) + CALM/STRESS driving markers
+│  ├─ <session>_session.json     # session metadata, display_name, protocol transitions/summary
+│  ├─ <session>_game_events.csv  # G29 hard brake / steering reversal / throttle lift-off
+│  └─ <session>_telemetry.csv    # continuous G29 controls at 50 Hz
+├─ labels/
+│  ├─ aliases.json               # private session id -> pseudonymous alias (P01, P02, ...)
+│  └─ <session>.json             # researcher segments, tags, feelings, questionnaires, notes
+├─ processed/
+│  ├─ <session>_features.csv     # optional per-session processed features
+│  └─ study_v1/                  # frozen export: dataset.csv, questionnaires.csv, driving_metrics.csv, manifest.json
+└─ metadata/
+   ├─ session_manifest.csv|json  # local review manifest (display_name + alias + flags/status)
+   └─ jobs/                      # review pipeline job logs
+
+artifacts/models/study_v1/       # metrics.json, predictions, figures, model, run manifest
+static/protocol/
+├─ images/                       # emotion slide JPGs
+├─ videos/                       # 60 s WebM videos (visually muted)
+└─ audio/                        # original stereo OGG audio for server-side player
+
+config/                          # protocol.json, hud.json, game_events.json, labels.json, study_model.json
 ```
 
-Simulation mode generates synthetic delta, theta, alpha, beta, gamma, and heart
-rate values, then passes them through the same anxiety estimator used by the
-real streaming path.
+**Good to know**
 
-## API Endpoints
+- The launcher writes `<session>_game_events.csv` and `<session>_telemetry.csv`. Do not run `tools/g29_logger.py` at the same time as the bridge; both open the wheel.
+- `Start Segment` / `End Segment` do not close the EEG file; they write `CALM_START/END`, `STRESS_START/END`, `BASELINE_START`, `PRACTICE_START`, or `SEGMENT_START` markers. Manual segment controls are disabled while the autonomous protocol is running.
+- Raw and feature files flush every second, so a forced close loses at most ~1 second of data.
+- Legacy `data/sessions.db` and `data/neurodrive_session_*.csv` are demo/test data and are excluded from the library, export, and training.
+- Legacy files and old models live under `archive/`; active code is `app.py`, `templates/`, `tools/`, `neurodrive/`, `utils/`, `analysis/`, `review_assets/`, and `config/`.
+- Emotion assets (`static/protocol/images|videos|audio`) are regenerated from `TarkeezNeuroslide.pptx` with `.venv\Scripts\python.exe tools\extract_protocol_assets.py` (requires ffmpeg).
 
-The live dashboard exposes:
+---
 
-- `GET /` - dashboard page
-- `GET /hud` - compact HUD page used by the overlay
-- `GET /api/state` - full session, stream, marker, and latest-feature state
-- `GET /api/stream/probe` - check for an advertising EEG stream without starting a session
-- `GET /api/protocol/config` - central protocol configuration for UI preloading
-- `POST /api/protocol/start-scenario` - resume from the manual simulator setup pause (`{"gate": "SIMULATOR_SETUP_1"}`)
-- `POST /api/protocol/pause` / `resume` - freeze or continue the current timed stage from its exact remaining time
-- `POST /api/protocol/next-stage` - immediately advance to the next protocol stage
-- `POST /api/protocol/exit` - stop the protocol, finalize/save the session, and return to the normal dashboard
-- `GET /api/eeg/recent?seconds=10` - recent raw EEG samples for the 4-channel graph (live via Socket.IO `eeg_chunk`)
-- `GET /api/muse/status` - Muse/OpenMuse supervisor state (streaming, reconnecting, waiting, drops, last error)
-- `POST /api/muse/reconnect` - request an immediate OpenMuse reconnect from the supervisor
-- `POST /api/session/start` - start a named session
-- `POST /api/session/end` - save and close the current session
-- `POST /api/session/close` - save the session and stop the dashboard server
-- `POST /api/segment/start` - write a condition start marker
-- `POST /api/segment/end` - write a condition end marker
-- `POST /api/marker` - write a custom marker
-- `GET /api/sessions` - list saved sessions
-- `GET /api/session/<id>` - session metadata
-- `GET /api/session/<id>/download` - download all session files as a ZIP
-- `GET /api/status` - compatibility status payload
-- `GET /data/<filename>` - download a raw CSV file
-- `GET /artifacts/<path>` - serve generated artifact files
-
-Socket.IO events:
-
-- `state_update` - session, stream, marker, and count state
-- `metrics_update` - live band power, ratios, anxiety, and signal quality
-- `marker_update` - a marker was written
-- `connected` - emitted when a dashboard client connects
-
-The separate review dashboard (`tools/review_app.py`, port `8000`) exposes:
-`GET /api/sessions`, `GET /api/session/<id>`, `POST /api/session/<id>/labels`,
-`GET /api/compare`, `GET /api/results`, `POST /api/jobs/export`,
-`POST /api/jobs/train`, and `GET /api/jobs/<id>`.
-
-## Session Data
-
-The live dashboard writes one continuous session to `data/raw/`:
-
-```text
-data/raw/<session_id>_eeg_raw.csv   (includes segment_label, stage_index per row)
-data/raw/<session_id>_features.csv
-data/raw/<session_id>_markers.csv   (PROTOCOL_*_START/_END transitions + CALM/STRESS driving markers)
-data/raw/<session_id>_session.json  (includes protocol transitions/summary)
-data/raw/<session_id>_game_events.csv
-data/raw/<session_id>_telemetry.csv
-```
-
-The launcher also writes `<session>_game_events.csv` (hard braking, steering
-reversals, throttle lift-off on the LSL marker clock) and
-`<session>_telemetry.csv` (continuous G29 controls at 50 Hz). Do not run
-`tools/g29_logger.py` at the same time as the bridge; both open the wheel.
-
-`Start Segment` / `End Segment` do not close the EEG file. They write
-`CALM_START`, `CALM_END`, `STRESS_START`, `STRESS_END`, `BASELINE_START`,
-`PRACTICE_START`, or `SEGMENT_START` markers to `_markers.csv` and the LSL
-marker stream. `End Session` finalizes the files while keeping the dashboard
-open for the next participant. `Stop NeuroDrive` finalizes the session and
-stops the server, HUD, game bridge, and OpenMuse.
-
-The dashboard starts even when the Muse is off, waits for OpenMuse, and
-reconnects automatically after a Bluetooth or OpenMuse interruption. Raw and
-feature files are flushed every second, so a forced close loses at most about
-one second of data.
-
-Simulation mode still writes its legacy `data/neurodrive_simulation_*.csv`
-files and uses the preserved legacy dashboard.
-
-Review sidecars and derived outputs (raw files are never edited):
-
-```text
-data/labels/aliases.json          # private raw session -> pseudonymous alias (P01...)
-data/labels/<session>.json        # researcher segments, tags, feelings, questionnaires, notes
-data/processed/<session>_features.csv
-data/processed/study_v1/dataset.csv            # one row per 2-s epoch, 29 features + labels
-data/processed/study_v1/questionnaires.csv
-data/processed/study_v1/driving_metrics.csv
-data/processed/study_v1/manifest.json          # hashes, counts, exclusions, settings
-data/metadata/session_manifest.csv|json
-artifacts/models/study_v1/                     # metrics.json, predictions, figures, model
-```
-
-The exported dataset uses aliases only; participant names never appear in it.
-The legacy `data/sessions.db` and `data/neurodrive_session_*.csv` files are
-demo/test data and are excluded from the library, export, and training.
-
-## Testing And Diagnostics
-
-Run the test suite:
+## Testing & Diagnostics
 
 ```powershell
-python -m unittest discover -s tests -v
+# Full test suite
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+
+# pylsl import check
+.\.venv\Scripts\python.exe tools\diagnostics\check_pylsl.py
+
+# List / simulate wheel axes without a headset
+.\.venv\Scripts\python.exe tools\game_event_bridge.py --list
+.\.venv\Scripts\python.exe tools\game_event_bridge.py --simulate --no-api --duration 10
+
+# HUD page self-test while the dashboard is running
+.\.venv\Scripts\python.exe tools\hud_overlay.py --selftest-seconds 3
+
+# Start only a stream helper
+.\.venv\Scripts\python.exe tools\start_muselsl.py
+.\.venv\Scripts\python.exe tools\start_stream.py
+
+# Open the review dashboard directly
+.\.venv\Scripts\python.exe tools\review_app.py
 ```
 
-Check whether `pylsl` can be imported:
+---
 
-```powershell
-python tools\diagnostics\check_pylsl.py
-```
+## Documentation Map
 
-Check the wheel axes and exercise the bridge without a headset:
+| Document | What’s inside |
+|---|---|
+| [`FYP2_START_HERE.md`](FYP2_START_HERE.md) | FYP2 rescue pack index and paper/study links |
+| [`docs/PROTOCOL.md`](docs/PROTOCOL.md) | Full protocol stages, 5 s buffers, CSV labels, markers, controls, audio/TTS |
+| [`docs/REVIEW_DASHBOARD.md`](docs/REVIEW_DASHBOARD.md) | Review pages, labels, questionnaires, Ready rules, names/aliases, privacy |
+| [`docs/STUDY_MODEL.md`](docs/STUDY_MODEL.md) | Study dataset schema, pre-registered LOSO model, analyses, outputs |
+| [`docs/HUD_OVERLAY.md`](docs/HUD_OVERLAY.md) | City Car Driving 2.0 HUD setup, controls, hotkeys, troubleshooting |
+| [`docs/ATHENA_CONNECTION.md`](docs/ATHENA_CONNECTION.md) | Muse S Athena/OpenMuse connection supervisor, reconnect, doctor |
+| [`docs/guides/SETUP.md`](docs/guides/SETUP.md) | Detailed setup and operating guide |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System architecture and design decisions |
+| [`docs/PROJECT_STRUCTURE.md`](docs/PROJECT_STRUCTURE.md) | Repository structure and data flow |
+| [`docs/VIVA_DEFENSE_PREP.md`](docs/VIVA_DEFENSE_PREP.md) | Viva and presentation notes |
+| [`study/README.md`](study/README.md) | Study pack: screening, consent, questionnaires, analysis plan, data dictionary |
+| [`docs/paper/README.md`](docs/paper/README.md) | IEEE paper workspace and draft status |
+| [`analysis/README.md`](analysis/README.md) | Dataset export, manipulation check, model pipeline, data audit |
 
-```powershell
-python tools\game_event_bridge.py --list
-python tools\game_event_bridge.py --simulate --no-api --duration 10
-```
+---
 
-Test the HUD page while the dashboard is running:
+## API & Real-Time Events
 
-```powershell
-python tools\hud_overlay.py --selftest-seconds 3
-```
+<details>
+<summary><b>🌐 Live dashboard API (port 5000)</b></summary>
 
-Start only the muselsl / OpenMuse helper (without the one-click launcher):
+- `GET /` — live dashboard page
+- `GET /hud` — compact HUD page used by the overlay
+- `GET /api/state` — full session, stream, marker, protocol, and latest-feature state
+- `GET /api/stream/probe` — check for an advertising EEG stream without starting a session
+- `GET /api/protocol/config` — central protocol configuration for UI preloading
+- `POST /api/protocol/start-scenario` — resume from a manual setup pause (`{"gate": "SIMULATOR_SETUP_1"}`)
+- `POST /api/protocol/pause` / `POST /api/protocol/resume` — freeze/resume a timed stage from its exact remaining time
+- `POST /api/protocol/next-stage` — immediately advance to the next stage
+- `POST /api/protocol/exit` — stop protocol, finalize/save session, return to normal dashboard
+- `GET /api/eeg/recent?seconds=10` — recent raw EEG samples for the 4-channel graph
+- `GET /api/muse/status` — Muse/OpenMuse supervisor state
+- `POST /api/muse/reconnect` — request an immediate OpenMuse reconnect
+- `POST /api/session/start` / `POST /api/session/end` / `POST /api/session/close` — session lifecycle
+- `POST /api/segment/start` / `POST /api/segment/end` / `POST /api/marker` — manual markers
+- `GET /api/sessions`, `GET /api/session/<id>`, `GET /api/session/<id>/download` — saved sessions and ZIP
+- `GET /api/status`, `GET /data/<filename>`, `GET /artifacts/<path>` — compatibility/status and file serving
 
-```powershell
-python tools\start_muselsl.py
-python tools\start_stream.py
-```
+**Socket.IO events:** `state_update`, `metrics_update`, `marker_update`, `eeg_chunk`, and `connected`.
 
-Open the review dashboard directly:
+</details>
 
-```powershell
-python tools\review_app.py
-```
+<details>
+<summary><b>📚 Review dashboard API (port 8000)</b></summary>
 
-Export the study dataset and run the pre-registered analysis headlessly:
+`tools/review_app.py` exposes:
 
-```powershell
-python analysis\export_study_dataset.py
-python analysis\manipulation_check.py
-python analysis\train_study_model.py
-python analysis\train_study_model.py --permutations 200 --no-rf   # faster draft run
-```
+- `GET /api/sessions` — local manifest with `display_name`, alias, status, flags
+- `GET /api/session/<id>` — full timeline/summary/labels detail
+- `POST /api/session/<id>/labels` — save segments, tags, questionnaires, notes
+- `GET /api/compare` — Ready-session comparison rows (with `display_name` + alias)
+- `GET /api/results` — study model metrics and figures
+- `POST /api/jobs/export`, `POST /api/jobs/train`, `GET /api/jobs/<id>` — background pipeline jobs
+- `GET /api/taxonomy`, `GET /api/questionnaire-schema`, `GET /api/health`
 
-## Additional Assets
+</details>
 
-The repository also keeps older assets for reference:
+---
 
-- `docs/VIVA_DEFENSE_PREP.md` - viva and presentation notes.
-- `archive/legacy/train_anxiety_model.py` - old demo trainer (heuristic-anxiety target, random row split); not used for the study.
-- `archive/legacy_models/` - legacy model files and metrics from the old ML variant.
-- `references/`, `reports/` - reference papers and generated reports.
-- `archive/legacy/` - old root-level copies (`anxiety_calculator.py`,
-  `fypdashboard.html`, root `start_stream.py`, `index.html`, the old streaming
-  smoke test, and the duplicate IEEE template).
-- `archive/old_docs/`, `archive/backups/`, `archive/guides/` - historical
-  versions kept for reference.
+## Project Map
 
-The active application uses `app.py`, `templates/`, `tools/`, `neurodrive/`,
-`utils/`, `analysis/`, `review_assets/`, and `config/`.
+| Path | Purpose |
+|---|---|
+| `START_NEURODRIVE.bat`, `start.py`, `tools/session_runner.py` | Recommended Windows one-click entry point and process owner |
+| `START_REVIEW.bat`, `tools/review_app.py` | Headset-free review dashboard and study pipeline UI |
+| `app.py`, `static.py` | Live Flask + Socket.IO server and routes |
+| `neurodrive/protocol.py`, `config/protocol.json` | Protocol state machine and all stage timings/prompts/media |
+| `neurodrive/live_session.py` | Recording engine: LSL, EEG, features, markers, reconnect, metadata |
+| `neurodrive/audio.py`, `neurodrive/tts.py` | Server-side stage audio and TTS |
+| `neurodrive/session_catalog.py`, `neurodrive/questionnaires.py` | Review catalog, labels/aliases, quality flags, scoring |
+| `analysis/` | Feature building, export, manipulation check, pre-registered LOSO model |
+| `templates/`, `review_assets/` | Live dashboard, HUD, stage overlay, review pages, vendored Plotly/assets |
+| `config/` | `protocol.json`, `hud.json`, `game_events.json`, `labels.json`, `study_model.json` |
+| `tests/` | Protocol, live session, features, game events, HUD, review, study model tests |
+| `docs/`, `study/`, `docs/paper/` | Guides, study pack, and paper workspace |
+| `archive/` | Legacy models, old dashboards, backups kept for reference |
 
-## Notes For Developers
+<details>
+<summary><b>🛠️ Notes for developers</b></summary>
 
-- The active live-session engine is `neurodrive/live_session.py`. It owns the LSL
-  inlet, raw EEG writer, feature writer, marker outlet, reconnect loop, and
-  session metadata.
-- The dashboard server starts without a Muse connection. The LSL worker waits
-  and reconnects; a lost stream does not close the session.
-- Live features use `neurodrive/features.py` with a two-second rolling window,
-  per-channel filtering, Welch PSD, relative band power, TBR, alpha/sum, and
-  frontal alpha asymmetry. Display updates are throttled; raw EEG still records
-  at the Muse rate.
-- `app.py` discovers Muse-like streams by name/type or EEG streams with at least
-  four channels. Channels are mapped by label to `AF7`, `AF8`, `TP9`, `TP10`.
-- `tools/session_runner.py` owns the dashboard, HUD, bridge, and stream. Use it
-  (or `START_NEURODRIVE.bat`) so **Stop NeuroDrive** closes every child process.
-- `/hud` renders the compact overlay page. The HUD reads the same Socket.IO
-  events as the dashboard and never modifies the game.
-- `tools/game_event_bridge.py` posts event markers on the server LSL clock and
-  writes continuous controls to `<session>_telemetry.csv`. It requires pygame.
-- `tools/review_app.py` is a separate local app on `127.0.0.1:8000`. It reads
-  `data/raw`, `data/labels`, `data/processed`, and `artifacts/models/study_v1`;
-  it never modifies raw files. Label edits go to `data/labels/<session>.json`.
-- `neurodrive/session_catalog.py` builds the manifest, auto-segments from
-  `CALM_START`/`STRESS_START` markers, and flags unclosed sessions/segments,
-  low quality, short conditions, and missing questionnaires.
-- `analysis/build_features.py` supports label-JSON segments as well as markers;
-  artifact checks run on the 1-45 Hz filtered epoch (pre-registered order), which
-  removes the large DC offset in the Muse recordings. 3-class labels are
-  `CALM`, `STRESS_MODERATE` (first minute), `STRESS_HIGH`.
-- `analysis/train_study_model.py` implements the pre-registered LOSO pipeline
-  (primary logistic regression, inner GroupKFold tuning, bootstrap CI,
-  block-swap permutation, 3-class, personalisation, random forest sensitivity,
-  driving correlations). The old `train_anxiety_model.py` is archived and must
-  not be used for the study (heuristic-anxiety target, random row split).
-- The live `anxiety` / `anxiety_label` values are a heuristic outcome for the
-  dashboard and timeline; they are never model inputs or training labels.
-- Heart rate stays unavailable unless a PPG/heart-rate stream is added. The
-  current dashboard reports it as `N/A` rather than showing a false `0 BPM`.
+- The active live-session engine is `neurodrive/live_session.py`; it owns the LSL inlet, raw EEG writer, feature writer, marker outlet, reconnect loop, and session metadata.
+- The dashboard server starts without a Muse connection. The LSL worker waits and reconnects; a lost stream does not close the session.
+- Live features use `neurodrive/features.py` with a two-second rolling window, per-channel filtering, Welch PSD, relative band power, TBR, alpha/sum, and frontal alpha asymmetry. Display updates are throttled; raw EEG still records at the Muse rate.
+- `app.py` discovers Muse-like streams by name/type or EEG streams with at least four channels and maps channels by label to `AF7`, `AF8`, `TP9`, `TP10`.
+- `tools/session_runner.py` owns the dashboard, HUD, bridge, and stream. Use it (or `START_NEURODRIVE.bat`) so **Stop NeuroDrive** closes every child process while leaving the game open.
+- `/hud` renders the compact overlay page; the HUD reads the same Socket.IO events as the dashboard and never modifies the game. `/stage-overlay` is the compact top-center stage banner.
+- `tools/game_event_bridge.py` posts event markers on the server LSL clock and writes continuous controls to `<session>_telemetry.csv`. It requires pygame.
+- `tools/review_app.py` is a separate local app on `127.0.0.1:8000`; it reads `data/raw`, `data/labels`, `data/processed`, and `artifacts/models/study_v1` and never modifies raw files. Label edits go to `data/labels/<session>.json`.
+- `neurodrive/session_catalog.py` builds the manifest, auto-segments from `CALM_START`/`STRESS_START` markers, displays saved session names (`display_name`), and flags unclosed sessions/segments, low quality, short conditions, and missing questionnaires.
+- `analysis/build_features.py` supports label-JSON segments as well as markers. Artifact checks run on the 1–45 Hz filtered epoch in the pre-registered order, removing the large DC offset in Muse recordings. 3-class labels are `CALM`, `STRESS_MODERATE` (first minute), and `STRESS_HIGH`.
+- `analysis/train_study_model.py` implements the pre-registered LOSO pipeline: primary logistic regression, inner GroupKFold tuning, bootstrap CI, block-swap permutation, 3-class, personalisation, random forest sensitivity, and driving correlations.
+- The old `train_anxiety_model.py` and legacy model pickles are archived and must **not** be used for study results (heuristic-anxiety target, random row split).
+- Heart rate stays unavailable unless a PPG/heart-rate stream is added; the dashboard reports `N/A` rather than a false `0 BPM`.
 - Muselsl defaults to `Muse-2474` at MAC `00:55:DA:B8:24:74` with `--model legacy`; override with `NEURODRIVE_MUSE_NAME`, `NEURODRIVE_MUSE_ADDRESS`, or `NEURODRIVE_MUSELSL_MODEL`. Set `NEURODRIVE_MUSE_ADDRESS=` (empty) to connect by name instead.
-- OpenMuse uses `NEURODRIVE_ATHENA_ADDRESS`, defaulting to the Athena MAC in `tools/start_stream.py`. Connection tuning: `NEURODRIVE_ATHENA_SENSORS` (default `EEG`), `NEURODRIVE_ATHENA_SCAN`, `NEURODRIVE_ATHENA_AUTO_ADDRESS`, `NEURODRIVE_ATHENA_CONNECT_TIMEOUT`, `NEURODRIVE_ATHENA_STALE_TIMEOUT`; see `docs/ATHENA_CONNECTION.md`.
-- The Flask route `/` renders `templates/fypdashboard.html`. The previous
-  dashboard is preserved as `templates/fypdashboard_legacy.html` for
-  `withouttheadband.py` simulation mode.
-- `index.html` is archived under `archive/legacy/`. It is an alternate
-  standalone interface that expects a Qt WebChannel bridge, so it is not the
-  primary Flask dashboard.
-- Older PyQt/backed-up versions are stored in `archive/backups/` and should not
-  be treated as the active architecture.
+- OpenMuse defaults to the Athena MAC in `tools/start_stream.py`; see [`docs/ATHENA_CONNECTION.md`](docs/ATHENA_CONNECTION.md) for connection tuning and diagnostics.
+- `index.html`, the old root `fypdashboard.html`, the old root `start_stream.py`, and old streaming smoke tests are archived under `archive/legacy/`. Older PyQt/backed-up versions are in `archive/backups/` and should not be treated as the active architecture.
+- Run the test suite with `.venv\Scripts\python.exe -m unittest discover -s tests -v`.
+
+</details>
+
+<details>
+<summary><b>🗃️ Legacy & additional assets</b></summary>
+
+- `archive/legacy/train_anxiety_model.py` — old demo trainer (heuristic-anxiety target, random row split); not used for the study.
+- `archive/legacy_models/` — legacy model files and metrics from the old ML variant.
+- `references/`, `reports/` — reference papers and generated reports.
+- `archive/legacy/` — old root-level copies (`anxiety_calculator.py`, `fypdashboard.html`, root `start_stream.py`, `index.html`, old streaming smoke test, duplicate IEEE template).
+- `archive/old_docs/`, `archive/backups/`, `archive/guides/` — historical versions kept for reference.
+- `docs/VIVA_DEFENSE_PREP.md` — viva and presentation notes.
+
+</details>
+
+---
+
+<div align="center">
+
+**NeuroDrive · FYP2 · IIUM Computer Science (Data Science)**
+
+*Real EEG. Real driving. Honest research.*
+
+</div>

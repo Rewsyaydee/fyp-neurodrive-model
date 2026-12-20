@@ -1825,23 +1825,29 @@
         const stage = $("protocolStage");
         const kind = protocol.kind || "";
         const index = Number(protocol.stage_index);
-        const total = Number(protocol.total_stages || 13);
+        const total = Number(protocol.total_stages || 23);
+        const isBufferStage = kind === "buffer" || kind === "inter_stage_buffer";
         $("protocolKicker").textContent = kind === "buffer"
             ? "STABILIZING EEG SIGNAL"
-            : (kind === "completion" ? "SESSION COMPLETE" : "NEURODRIVE PROTOCOL");
+            : (kind === "inter_stage_buffer"
+                ? "INTER-STAGE BUFFER"
+                : (kind === "completion" ? "SESSION COMPLETE" : "NEURODRIVE PROTOCOL"));
         $("protocolStep").textContent = kind === "buffer"
             ? `${Math.round(Number(protocol.stage_duration_s) || 10)} s stabilization buffer`
-            : (index > 0 ? `Stage ${index} / ${total} · ${String(kind).replace(/_/g, " ")}` : "");
+            : (kind === "inter_stage_buffer"
+                ? `Stage ${index} / ${total} · short buffer`
+                : (index > 0 ? `Stage ${index} / ${total} · ${String(kind).replace(/_/g, " ")}` : ""));
         $("protocolLabel").textContent = protocol.segment_label || (kind === "completion" ? "COMPLETED" : kind === "buffer" ? "CONNECTED_BUFFER" : "");
         $("protocolPrompt").textContent = protocol.prompt || "";
         stage.classList.toggle("has-media", Boolean(protocol.media));
         stage.classList.toggle("long-prompt", kind === "setup");
         stage.classList.toggle("driving-prompt", kind === "driving");
-        stage.classList.toggle("buffer-prompt", kind === "buffer");
+        stage.classList.toggle("buffer-prompt", isBufferStage);
         stage.classList.toggle("completed-prompt", kind === "completion");
         let subText = "";
         if (protocol.state === "user_paused") subText = "Paused — press Play to resume. Timer and video are frozen.";
         else if (kind === "buffer") subText = "Hold still and relax while the EEG signal stabilizes.";
+        else if (kind === "inter_stage_buffer") subText = "Short buffer before the next stage starts automatically.";
         else if (kind === "setup") subText = "Use the button above or on the dashboard when the simulator is ready.";
         else if (kind === "driving") subText = "The stage advances automatically. Drive safely and follow the scenario.";
         else if (kind === "completion") subText = "Recording stopped and finalized. The CSV files are saved.";

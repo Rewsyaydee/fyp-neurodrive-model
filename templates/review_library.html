@@ -39,7 +39,7 @@
 <div class="card" id="sessions-card">
   <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:end; justify-content:space-between; margin-bottom:12px;">
     <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:end;">
-      <label class="field"><span>Search</span><input type="search" id="filter-search" placeholder="alias or tag..." style="width:190px;"></label>
+      <label class="field"><span>Search</span><input type="search" id="filter-search" placeholder="session name or tag..." style="width:190px;"></label>
       <label class="field"><span>Status</span>
         <select id="filter-status">
           <option value="">All statuses</option>
@@ -77,6 +77,9 @@
   let page = 1;
   const PAGE_SIZE = 8;
 
+  function sessionName(session) {
+    return session.display_name || session.id || session.alias || "Session";
+  }
   function conditionLabel(id) {
     const item = (taxonomy.conditions || []).find((c) => c.id === id);
     return item ? item.label : id;
@@ -167,7 +170,7 @@
       const action = session.status === "needs_labels" ? "Label session" : "Review session";
       return '<div style="display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; padding:10px 0; border-bottom:1px solid rgba(255,255,255,0.06);">' +
         '<div style="min-width:220px;">' +
-          '<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;"><b>' + ND.escapeHtml(session.alias) + '</b>' + ND.statusPill(session.status, session.status_label) + '</div>' +
+          '<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;"><b>' + ND.escapeHtml(sessionName(session)) + '</b>' + ND.statusPill(session.status, session.status_label) + '</div>' +
           '<div class="flags" style="margin-top:6px;">' + (session.flags || []).slice(0, 4).map((flag) => '<span class="flag ' + ND.escapeHtml(flag.severity || "") + '">' + ND.escapeHtml(flag.label) + '</span>').join("") + '</div>' +
         '</div>' +
         '<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">' +
@@ -199,7 +202,7 @@
     const actionLabel = session.status === "needs_labels" ? "Label session" : "Review";
     return '<a class="session-card status-' + ND.escapeHtml(session.status) + '" href="/session/' + encodeURIComponent(session.id) + '">' +
       '<div class="sc-head">' +
-        '<span class="sc-alias">' + ND.escapeHtml(session.alias) + '</span>' +
+        '<span class="sc-alias">' + ND.escapeHtml(sessionName(session)) + '</span>' +
         ND.statusPill(session.status, session.status_label) +
       '</div>' +
       '<div class="sc-meta">' + ND.escapeHtml(ND.fmtDate(session.started_at)) + ' &middot; <span class="mono">' + ND.fmtMMSS(session.duration_s) + '</span></div>' +
@@ -241,7 +244,7 @@
       if (filterStatus && session.status !== filterStatus) return false;
       if (tagFilter && !(session.tags || []).includes(tagFilter)) return false;
       if (search) {
-        const haystack = [session.alias, session.status, session.condition_order, ...(session.tags || []), ...(session.session_tags || [])].join(" ").toLowerCase();
+        const haystack = [session.display_name, session.id, session.alias, session.status, session.condition_order, ...(session.tags || []), ...(session.session_tags || [])].join(" ").toLowerCase();
         if (haystack.indexOf(search) < 0) return false;
       }
       return true;
@@ -261,7 +264,7 @@
       const meanText = (quality.mean === null || quality.mean === undefined) ? "&mdash;" : Number(quality.mean).toFixed(0);
       const actionLabel = session.status === "needs_labels" ? "Label" : "Review";
       return '<tr>' +
-        '<td><a href="/session/' + encodeURIComponent(session.id) + '" style="font-weight:650; font-size:13px;">' + ND.escapeHtml(session.alias) + '</a>' +
+        '<td><a href="/session/' + encodeURIComponent(session.id) + '" style="font-weight:650; font-size:13px;">' + ND.escapeHtml(sessionName(session)) + '</a>' +
           '<div class="dim tiny">' + ND.escapeHtml(ND.fmtDate(session.started_at)) + '</div></td>' +
         '<td>' + ND.statusPill(session.status, session.status_label) + '</td>' +
         '<td class="num mono">' + ND.fmtMMSS(session.duration_s) + '</td>' +

@@ -1,8 +1,10 @@
 # Semi-autonomous EEG data-collection protocol
 
-The live dashboard runs a hands-free 13-stage protocol after the Muse S Athena
-stream connects. Timers, prompts, media, TTS announcements and study markers
-all come from one central config file: `config/protocol.json`.
+The live dashboard runs a hands-free 23-stage protocol (24 configured states
+including `COMPLETED`) after the Muse S Athena stream connects. It includes ten
+5-second inter-stage buffers, one after every timed data-collection stage.
+Timers, prompts, media, TTS announcements and study markers all come from one
+central config file: `config/protocol.json`.
 
 ## Automatic start flow
 
@@ -13,7 +15,8 @@ all come from one central config file: `config/protocol.json`.
    Every CSV row during this window is tagged `CONNECTED_BUFFER` (stage 0).
    If the stream drops before the 10 s finishes, the buffer restarts on
    reconnection.
-4. After the buffer, Stage 1 starts automatically. No clicks are needed until
+4. After the buffer, Stage 1 starts automatically. Every timed stage is followed
+   by a 5-second buffer before the next stage begins; no clicks are needed until
    the two simulator setup pauses.
 
 ## Stage sequence and default durations
@@ -23,22 +26,41 @@ All values are editable in `config/protocol.json`.
 | # | Stage id | CSV `segment_label` | Duration | Advance |
 |---:|---|---|---:|---|
 | 0 | `CONNECTED_BUFFER` | `CONNECTED_BUFFER` | 10 s | Auto |
-| 1 | `EYE_CLOSED_PRE` | `EYE_CLOSED_PRE` | 120 s | Auto |
-| 2 | `EYE_OPEN_PRE` | `EYE_OPEN_PRE` | 120 s | Auto |
-| 3 | `HAPPY` | `HAPPY` | 60 s | Auto + video |
-| 4 | `CALM` | `CALM` | 60 s | Auto + video |
-| 5 | `SAD` | `SAD` | 60 s | Auto + video |
-| 6 | `FEAR` | `FEAR` | 60 s | Auto + video |
-| 7 | `SIMULATOR_SETUP_1` | `SIMULATOR_SETUP_PAUSE` | Paused | **Start Scenario 1** button |
-| 8 | `DRIVING_HIGH_TRAFFIC_RAIN` | `DRIVING_HIGH_TRAFFIC_RAIN` | 360 s | Auto |
-| 9 | `SIMULATOR_SETUP_2` | `SIMULATOR_SETUP_PAUSE` | Paused | **Start Scenario 2** button |
-| 10 | `DRIVING_LOW_TRAFFIC_CLEAR` | `DRIVING_LOW_TRAFFIC_CLEAR` | 360 s | Auto |
-| 11 | `EYE_CLOSED_POST` | `EYE_CLOSED_POST` | 120 s | Auto |
-| 12 | `EYE_OPEN_POST` | `EYE_OPEN_POST` | 120 s | Auto |
-| 13 | `COMPLETED` | — (recording stopped) | — | Auto-finalize |
+| 1 | `EYE_CLOSED_PRE` | `EYE_CLOSED_PRE` | 60 s | Auto |
+| 2 | `BUFFER_AFTER_EYE_CLOSED_PRE` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 3 | `EYE_OPEN_PRE` | `EYE_OPEN_PRE` | 60 s | Auto |
+| 4 | `BUFFER_AFTER_EYE_OPEN_PRE` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 5 | `HAPPY` | `HAPPY` | 60 s | Auto + video |
+| 6 | `BUFFER_AFTER_HAPPY` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 7 | `CALM` | `CALM` | 60 s | Auto + video |
+| 8 | `BUFFER_AFTER_CALM` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 9 | `SAD` | `SAD` | 60 s | Auto + video |
+| 10 | `BUFFER_AFTER_SAD` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 11 | `FEAR` | `FEAR` | 60 s | Auto + video |
+| 12 | `BUFFER_AFTER_FEAR` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 13 | `SIMULATOR_SETUP_1` | `SIMULATOR_SETUP_PAUSE` | Paused | **Start Scenario 1** button |
+| 14 | `DRIVING_HIGH_TRAFFIC_RAIN` | `DRIVING_HIGH_TRAFFIC_RAIN` | 360 s | Auto |
+| 15 | `BUFFER_AFTER_DRIVING_HIGH_TRAFFIC_RAIN` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 16 | `SIMULATOR_SETUP_2` | `SIMULATOR_SETUP_PAUSE` | Paused | **Start Scenario 2** button |
+| 17 | `DRIVING_LOW_TRAFFIC_CLEAR` | `DRIVING_LOW_TRAFFIC_CLEAR` | 360 s | Auto |
+| 18 | `BUFFER_AFTER_DRIVING_LOW_TRAFFIC_CLEAR` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 19 | `EYE_CLOSED_POST` | `EYE_CLOSED_POST` | 60 s | Auto |
+| 20 | `BUFFER_AFTER_EYE_CLOSED_POST` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 21 | `EYE_OPEN_POST` | `EYE_OPEN_POST` | 60 s | Auto |
+| 22 | `BUFFER_AFTER_EYE_OPEN_POST` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 23 | `COMPLETED` | — (recording stopped) | — | Auto-finalize |
 
 The former Numerical Stroop stage is not part of this protocol.
 
+- Every timed data-collection stage (`EYE_CLOSED_PRE`, `EYE_OPEN_PRE`, `HAPPY`,
+  `CALM`, `SAD`, `FEAR`, `DRIVING_HIGH_TRAFFIC_RAIN`,
+  `DRIVING_LOW_TRAFFIC_CLEAR`, `EYE_CLOSED_POST`, `EYE_OPEN_POST`) is followed
+  by its own 5-second buffer stage (`kind: "inter_stage_buffer"`, prompt
+  `BUFFER`, CSV label `INTER_STAGE_BUFFER`). Buffers have no media, audio or TTS
+  announcement and can be paused, skipped or exited like any timed stage.
+- No extra buffer follows `CONNECTED_BUFFER` or the manual **Start Scenario**
+  clicks. Clicking **Start Scenario 1/2** starts the corresponding driving stage
+  immediately.
 - Manual setup prompts are shown on the dashboard with large **Start Scenario
   1** / **Start Scenario 2** buttons. The timer stays `PAUSED` until clicked.
 - At `COMPLETED` the session is saved automatically: `SESSION_END` is written,
@@ -51,11 +73,11 @@ The former Numerical Stroop stage is not part of this protocol.
 
 Controls are available in the dashboard protocol top bar and in a small
 clickable floating **protocol control bar** owned by the HUD overlay (visible
-above both the full-screen dark stage overlay and the game during driving):
+above the compact overlay banner and the game during driving):
 
-- **Pause / Play** — freezes the running stage timer and video; resuming
-  continues from the exact frozen remaining time. During a user pause CSV rows
-  keep the current stage `segment_label` / `stage_index`, and
+- **Pause / Play** — freezes the running stage timer, video, and original stage
+  audio; resuming continues from the exact frozen remaining time. During a user
+  pause CSV rows keep the current stage `segment_label` / `stage_index`, and
   `PROTOCOL_<STAGE>_PAUSE` / `PROTOCOL_<STAGE>_RESUME` markers record the exact
   pause interval. Pause/Play is disabled during manual simulator setup gates
   and after completion.
@@ -66,12 +88,17 @@ above both the full-screen dark stage overlay and the game during driving):
   `PROTOCOL_EXIT` marker, saves/finalizes the session (`SESSION_END`), hides the
   overlay/control bar, and returns the browser to the normal dashboard with the
   saved session still available for Download ZIP / review.
+- **Hide HUD / dismissal** — the control bar includes **Hide HUD** and `Esc`
+  (when the control bar is focused) hides all overlay windows without stopping
+  recording; `Ctrl+Alt+3` toggles hidden/restore, and `Ctrl+Alt+1` /
+  `Ctrl+Alt+2` restore the participant/researcher HUD. On protocol exit or
+  completion the overlay dismisses automatically.
 
 Timer transitions use exact scheduled deadlines (boundary timestamps are carried
 into the next stage, so transitions do not drift even if the scheduler wakes
 late). Raw CSV row labels are resolved from the stage history using the sample's
 own LSL timestamp, so rows and transition markers stay aligned across stage
-changes, pauses, skips, and exit.
+changes, buffers, pauses, skips, and exit.
 
 ## Raw EEG CSV columns
 
@@ -82,8 +109,10 @@ sample_index,lsl_time_s,host_time_iso,af7,af8,tp9,tp10,segment_label,stage_index
 ```
 
 Each incoming sample is labelled in real time with the active protocol state.
-During both manual simulator pauses `segment_label` is `SIMULATOR_SETUP_PAUSE`;
-`stage_index` is `7` for Scenario 1 setup and `9` for Scenario 2 setup.
+During inter-stage buffers `segment_label` is `INTER_STAGE_BUFFER` with the
+buffer's own `stage_index` (2, 4, 6, 8, 10, 12, 15, 18, 20, 22). During both
+manual simulator pauses `segment_label` is `SIMULATOR_SETUP_PAUSE`;
+`stage_index` is `13` for Scenario 1 setup and `16` for Scenario 2 setup.
 Older raw CSV files without these columns still load normally.
 
 ## Transition markers and study compatibility
@@ -93,14 +122,18 @@ transition timestamps on every stage change and pause:
 
 - `PROTOCOL_<STAGE_ID>_START` / `PROTOCOL_<STAGE_ID>_END` with a label
   containing `index=<stage_index>; segment_label=<label>` (and the reason, for
-  example `stream_lost`, `manual_next`, `exit`, or `session_ended`).
+  example `stream_lost`, `manual_next`, `exit`, or `session_ended`). Each buffer
+  uses its own stage id, for example
+  `PROTOCOL_BUFFER_AFTER_HAPPY_START` / `_END`.
 - `PROTOCOL_<STAGE_ID>_PAUSE` / `PROTOCOL_<STAGE_ID>_RESUME` for user
   pause/resume, plus `PROTOCOL_EXIT` on early exit.
 - For driving stages, the protocol also emits the existing study markers:
   - `DRIVING_HIGH_TRAFFIC_RAIN` → `STRESS_START` / `STRESS_END`
   - `DRIVING_LOW_TRAFFIC_CLEAR` → `CALM_START` / `CALM_END`
   so the review dashboard and study export automatically derive calm/stress
-  driving segments. The emotion `CALM` stage does **not** emit a study
+  driving segments. Driving `STRESS_END` / `CALM_END` are emitted at the driving
+  end boundary, before the following inter-stage buffer, so buffers never enter
+  the driving segments. The emotion `CALM` stage does **not** emit a study
   `CALM_START` marker.
 - The same transitions (including LSL timestamps) are saved in
   `<session>_session.json` under `protocol.transitions`.
@@ -109,34 +142,48 @@ transition timestamps on every stage change and pause:
 
 ## Dashboard and overlay presentation
 
-- On connection the dashboard switches to a full-screen near-black **Protocol
-  view**: huge prompt, stage timer/progress bar, media for emotion stages, setup
-  button, and live 4-channel EEG graph (AF7, AF8, TP9, TP10; 10-second window).
-- The PySide overlay (`tools/hud_overlay.py`) now also hosts a click-through
-  full-screen **stage overlay** (`/stage-overlay`):
-  - Slides, eye-closed/open stages and completion stay full-screen dark with a
-    giant high-contrast prompt and video/image.
-  - Driving and setup stages show a full-screen dark announcement first
-    (`announcement_seconds`, default 5 s), then shrink to a large persistent
-    top banner so the game/simulator remains visible and configurable.
-  - `Ctrl+Alt+3` hides both the mini HUD and the stage overlay.
+- On connection the dashboard switches to a near-black **Protocol view**
+  confined inside the browser tab: huge prompt, stage timer/progress bar, media
+  for emotion stages, setup button, and live 4-channel EEG graph (AF7, AF8,
+  TP9, TP10; 10-second window). The desktop is never darkened and browser/window
+  switching remains available. Inter-stage buffers show a `BUFFER` prompt with
+  the 5-second countdown and an `INTER-STAGE BUFFER` label.
+- The PySide overlay (`tools/hud_overlay.py`) keeps the compact in-game HUD and
+  a click-through **stage banner** (`/stage-overlay`):
+  - The banner is a compact top-center prompt + timer box only (no full-screen
+    dark backdrop, no desktop covering, no media video in the overlay).
+  - The mini HUD card and clickable control bar remain; the control bar sits
+    bottom-center and includes Pause/Play, Next Stage, Start Scenario when
+    paused, Hide HUD, and Exit.
+  - `Ctrl+Alt+3` toggles the HUD hidden/restore; `Esc` while the control bar is
+    focused hides the HUD; overlay windows auto-dismiss on exit/completion.
 - **Text-to-speech** announcements are spoken server-side once per stage
   transition (Windows SAPI `System.Speech` through PowerShell, no new pip
   dependency). Speech settings are in `config/protocol.json` under `tts`
   (`enabled`, `rate`, `volume`, `voice`); set `NEURODRIVE_TTS=0` or
-  `"tts": {"enabled": false}` to mute.
-- Dashboard and overlay show prompts on both surfaces; videos are muted by
-  default (`video_muted: true`) so audio does not double between windows and
-  the TTS announcement stays clear.
+  `"tts": {"enabled": false}` to mute. Inter-stage buffers are silent (their
+  `tts` value is empty), so only the original stages announce.
+- **Original stage audio** is played by a single server-side player
+  (`neurodrive/audio.py`, pygame mixer) only during the four emotion stages.
+  The dashboard and overlay video elements remain visually muted
+  (`video_muted: true`) so audio is never blocked by browser autoplay rules or
+  doubled between surfaces. Audio pauses/resumes with Pause/Play and stops
+  immediately on stage end, Next Stage, Exit, completion, or session stop, so
+  one stage's sound never bleeds into another or into the following buffer.
+  Configure under `audio` (`enabled`, `volume`) in `config/protocol.json`;
+  `NEURODRIVE_AUDIO=0` mutes.
 
 ## Assets from `TarkeezNeuroslide.pptx`
 
-The four emotion slides embed both a static JPEG and a 60-second MP4. They are
-extracted and the videos compressed to compact 720p VP9/Opus WebM files:
+The four emotion slides embed both a static JPEG and a 60-second MP4 with stereo
+audio. They are extracted to compact 720p VP9/Opus WebM videos (stereo audio
+preserved) plus OGG Vorbis stereo audio files for the single server-side stage
+player:
 
 ```text
 static/protocol/images/{happy,calm,sad,fear}.jpg
-static/protocol/videos/{happy,calm,sad,fear}.webm   (~1.7-2.2 MB each)
+static/protocol/videos/{happy,calm,sad,fear}.webm
+static/protocol/audio/{happy,calm,sad,fear}.ogg
 ```
 
 Regenerate them with ffmpeg installed:

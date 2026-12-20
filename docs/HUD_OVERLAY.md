@@ -95,7 +95,8 @@ Global hotkeys work while the game has keyboard focus.
 | --- | --- |
 | `Ctrl+Alt+1` | Participant HUD (small card, bottom-left) |
 | `Ctrl+Alt+2` | Researcher HUD (full panel, top-right) |
-| `Ctrl+Alt+3` | Hidden (recording continues) |
+| `Ctrl+Alt+3` | Toggle hidden / restore previous HUD (recording continues) |
+| `Esc` | Hide HUD when the protocol control bar is focused (recording continues) |
 | `Ctrl+Alt+C` | Start / end CALM segment |
 | `Ctrl+Alt+X` | Start / end STRESS segment |
 | `Ctrl+Alt+B` | Start / end BASELINE segment |
@@ -197,9 +198,10 @@ game (default 900).
 | Bridge says no joystick | Connect the wheel, run `--list`, or use `--simulate`; the HUD/dashboard still work |
 | Overlay covers the speedometer | Change the participant anchor/margin in `config/hud.json` |
 | Blank HUD page | Check the server is running; the overlay retries every 2 s |
-| Protocol prompts do not fill the screen | The stage overlay uses the same `screen_index` as the HUD in `config/hud.json`; keep the game in updated borderless-windowed mode. See `docs/PROTOCOL.md` |
+| Protocol prompt banner missing | The compact top-center stage banner uses the same `screen_index` as the HUD in `config/hud.json`; keep the game in borderless-windowed mode. The dashboard tab shows the full dark prompt + video. See `docs/PROTOCOL.md` |
 | No TTS voice | Check Windows System.Speech voices, `tts` in `config/protocol.json`, and that `NEURODRIVE_TTS` is not `0` |
-| Protocol controls missing | The floating Pause/Play, Next Stage, Exit bar is part of `tools/hud_overlay.py`; check `protocol_controls.enabled` in `config/hud.json` and that the overlay is running |
+| No video sound | Original stereo audio is played by the server-side stage audio player (`audio` config; `NEURODRIVE_AUDIO=0` disables it). Video elements are intentionally muted to avoid double/blocked autoplay audio |
+| Protocol controls missing or stuck HUD | The floating Pause/Play, Next Stage, Hide HUD, Exit bar is part of `tools/hud_overlay.py`; use **Hide HUD** or press `Esc` while it is focused, or toggle with `Ctrl+Alt+3`. Check `protocol_controls.enabled` in `config/hud.json` |
 | Muse keeps dropping | Click **Reconnect Muse** in the dashboard, or run `tools/check_muse_athena.py --doctor`; see `docs/ATHENA_CONNECTION.md` |
 | Stop leaves HUD running | Stop was clicked after manually starting components; use `START_NEURODRIVE.bat` so the runner owns them |
 

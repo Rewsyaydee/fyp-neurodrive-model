@@ -4,11 +4,13 @@
 Creates:
     static/protocol/images/{happy,calm,sad,fear}.jpg
     static/protocol/videos/{happy,calm,sad,fear}.webm
+    static/protocol/audio/{happy,calm,sad,fear}.ogg
 
 Requires ffmpeg + ffprobe on PATH for the video compression step. The images
 are the poster JPEGs embedded in the PPTX emotion slides. The 60 s MP4 clips are
-re-encoded to small 720p VP9/Opus WebM files for browser and Qt WebEngine
-playback.
+re-encoded to small 720p VP9/Opus WebM files (stereo audio preserved) for
+browser and Qt WebEngine visual playback, and their original stereo audio is
+also extracted to OGG Vorbis for the single server-side stage audio player.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PPTX = ROOT / "references" / "TarkeezNeuroslide.pptx"
 OUT_IMAGES = ROOT / "static" / "protocol" / "images"
 OUT_VIDEOS = ROOT / "static" / "protocol" / "videos"
+OUT_AUDIO = ROOT / "static" / "protocol" / "audio"
 
 MEDIA_MAP = {
     "happy": {"image": "ppt/media/image3.jpeg", "video": "ppt/media/media1.mp4"},
@@ -49,6 +52,7 @@ def compress_videos(pptx: Path, crf: int = 36, height: int = 720) -> None:
     if not ffmpeg:
         raise RuntimeError("ffmpeg is required for video compression but was not found on PATH")
     OUT_VIDEOS.mkdir(parents=True, exist_ok=True)
+    OUT_AUDIO.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temp_dir:
         temp = Path(temp_dir)
         with zipfile.ZipFile(pptx) as archive:
@@ -85,13 +89,35 @@ def compress_videos(pptx: Path, crf: int = 36, height: int = 720) -> None:
                     "-c:a",
                     "libopus",
                     "-b:a",
-                    "48k",
+                    "96k",
                     "-ac",
-                    "1",
+                    "2",
                     str(target),
                 ]
                 subprocess.run(command, check=True)
                 print(f"video {name}: {target.relative_to(ROOT)} ({target.stat().st_size} bytes)")
+                audio_target = OUT_AUDIO / f"{name}.ogg"
+                audio_command = [
+                    ffmpeg,
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-y",
+                    "-i",
+                    str(source),
+                    "-vn",
+                    "-map",
+                    "0:a:0",
+                    "-c:a",
+                    "libvorbis",
+                    "-q:a",
+                    "5",
+                    "-ac",
+                    "2",
+                    str(audio_target),
+                ]
+                subprocess.run(audio_command, check=True)
+                print(f"audio {name}: {audio_target.relative_to(ROOT)} ({audio_target.stat().st_size} bytes)")
 
 
 def main() -> int:

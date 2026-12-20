@@ -32,9 +32,9 @@ In simple mode:
 ### 1. Session Library (`/`)
 - One row per session in `data/raw/`.
 - Cards at the top: Ready / Needs labels / Needs review / Incomplete / Empty / Excluded.
-- Columns: alias, status, duration, quality bar, condition durations, tags,
-  file availability, flags.
-- Filters: search, status, tag.
+- Columns: actual session name, status, duration, quality bar, condition
+  durations, tags, file availability, flags.
+- Filters: search (session name / id / export alias / tag), status, tag.
 - **Needs attention** queue: sessions that are not Ready yet.
 - **Study pipeline** panel: *Export training dataset* and *Run study analysis*
   with live log output.
@@ -49,8 +49,9 @@ In simple mode:
   HUD event) are plotted on row 1. Click twice on the timeline to add a segment.
 - **Segments & labels**: edit start/end (`mm:ss`), protocol condition, scenario
   tags, self-report feeling, notes; add/remove segments. Stats update live.
-- **Session labels**: alias, condition order (`Calm -> Stress` / `Stress -> Calm`),
-  include/exclude + reason, session tags, notes.
+- **Session labels**: export alias (pseudonymous, used in exports), condition
+  order (`Calm -> Stress` / `Stress -> Calm`), include/exclude + reason, session
+  tags, notes.
 - **Questionnaires**: tabs for Baseline, Post-calm, Post-stress, Post-session
   with STAI-6, SAM, NASA-TLX, SSQ-style checklist, post-condition and
   post-session questions. Scores update live; values are saved with the labels.
@@ -133,11 +134,17 @@ Flags are additive: no telemetry, no game events, unclosed markers, low quality
 missing questionnaire. The exact per-epoch quality gate is computed again during
 export from the filtered EEG.
 
-## Aliases and privacy
+## Session names, aliases and privacy
 
+- The review dashboard (Library, Session Review, Compare) displays the actual
+  saved session name from each recording: `session.display_name` from
+  `<session>_session.json`, falling back to the raw session id/folder name.
 - Aliases are assigned chronologically (`P01`, `P02`, ...) into
-  `data/labels/aliases.json` and can be edited on the Session Review page.
-- The dashboard displays aliases; exports and model outputs contain aliases only.
+  `data/labels/aliases.json` and can be edited on the Session Review page as the
+  **Export alias (pseudonymous; used in exports)**.
+- Exports and model outputs contain aliases only, never `display_name` or raw
+  session names. The local manifest CSV/JSON records both `display_name` and
+  `alias` for the researcher's review workflow.
 - Raw file names are never modified.
 - `data/labels/aliases.json` is private (inside `data/`, which is gitignored);
   do not share it.
@@ -191,8 +198,11 @@ artifacts/models/study_v1/...
 ## Protocol-labelled sessions
 
 The semi-autonomous data-collection protocol writes `segment_label` and
-`stage_index` on every raw EEG row (see `docs/PROTOCOL.md`). Sessions recorded
-with the protocol also emit `PROTOCOL_<STAGE>_START/END` transition markers and
-`CALM_START/END` / `STRESS_START/END` markers for the two driving scenarios, so
-the Library automatically derives the calm and stress driving segments while
-emotion/baseline stages remain available in the raw CSV and session metadata.
+`stage_index` on every raw EEG row (see `docs/PROTOCOL.md`). Inter-stage
+buffers appear as `segment_label = INTER_STAGE_BUFFER` with their own
+`stage_index`, separate from adjacent stages. Sessions recorded with the
+protocol also emit `PROTOCOL_<STAGE>_START/END` transition markers (including
+each buffer) and `CALM_START/END` / `STRESS_START/END` markers for the two
+driving scenarios, so the Library automatically derives the calm and stress
+driving segments while emotion/baseline/buffer stages remain available in the
+raw CSV and session metadata.

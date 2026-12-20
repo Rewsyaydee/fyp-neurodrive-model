@@ -40,6 +40,10 @@
     }, extra || {});
   }
 
+  function sessionName(session) {
+    return session.display_name || session.alias || session.id || "Session";
+  }
+
   function cell(value, digits) {
     const n = Number(value);
     if (value === null || value === undefined || !Number.isFinite(n)) return "—";
@@ -54,9 +58,9 @@
       if (s.calm_anxiety_mean === null || s.stress_anxiety_mean === null) return;
       traces.push({
         x: ["Calm", "Stress"], y: [s.calm_anxiety_mean, s.stress_anxiety_mean],
-        type: "scatter", mode: "lines+markers", name: s.alias,
+        type: "scatter", mode: "lines+markers", name: sessionName(s),
         line: { color: "rgba(255,133,162,0.45)", width: 1.2 }, marker: { size: 6, color: "#ff85a2" },
-        text: [s.alias, s.alias], hovertemplate: "%{text}: %{y:.1f}<extra></extra>"
+        text: [sessionName(s), sessionName(s)], hovertemplate: "%{text}: %{y:.1f}<extra></extra>"
       });
     });
     const calmMeans = sessions.map((s) => Number(s.calm_anxiety_mean)).filter((v) => Number.isFinite(v));
@@ -85,7 +89,7 @@
       if (s.calm_anxiety_mean === null || s.stress_anxiety_mean === null) return;
       sx.push(Number(s.stress_stai6_raw) - Number(s.calm_stai6_raw));
       sy.push(Number(s.stress_anxiety_mean) - Number(s.calm_anxiety_mean));
-      st.push(s.alias);
+      st.push(sessionName(s));
     });
     Plotly.newPlot(el, [{
       x: sx, y: sy, text: st, type: "scatter", mode: "markers+text", textposition: "top center",
@@ -101,10 +105,10 @@
   function plotQuality(sessions) {
     const el = $("chart-quality");
     if (!el) return;
-    const aliases = sessions.map((s) => s.alias);
+    const labels = sessions.map((s) => sessionName(s));
     Plotly.newPlot(el, [
-      { x: aliases, y: sessions.map((s) => s.calm_quality_good_pct), type: "bar", name: "Calm", marker: { color: "#4ade80" } },
-      { x: aliases, y: sessions.map((s) => s.stress_quality_good_pct), type: "bar", name: "Stress", marker: { color: "#f87171" } }
+      { x: labels, y: sessions.map((s) => s.calm_quality_good_pct), type: "bar", name: "Calm", marker: { color: "#4ade80" } },
+      { x: labels, y: sessions.map((s) => s.stress_quality_good_pct), type: "bar", name: "Stress", marker: { color: "#f87171" } }
     ], chartLayout("Good-quality feature rows by condition (%)", {
       barmode: "group", showlegend: true, legend: { orientation: "h", y: 1.14, x: 0 },
       yaxis: { title: { text: "% rows with quality ≥ 70" }, range: [0, 100], gridcolor: "rgba(255,255,255,0.06)", color: "rgba(255,209,220,0.62)" }
@@ -163,7 +167,7 @@
     // Table
     const rows = sessions.map((s) => {
       return "<tr>" +
-        '<td><b>' + ND.escapeHtml(s.alias) + '</b><div class="dim tiny">' + ND.escapeHtml((s.condition_order || "").replace("_", " → ") || "—") + '</div></td>' +
+        '<td><b>' + ND.escapeHtml(sessionName(s)) + '</b><div class="dim tiny">' + ND.escapeHtml((s.condition_order || "").replace("_", " → ") || "—") + '</div></td>' +
         '<td class="num">' + cell(s.calm_anxiety_mean, 1) + '</td><td class="num">' + cell(s.stress_anxiety_mean, 1) + '</td>' +
         '<td class="num">' + cell(s.calm_stai6_raw) + ' → ' + cell(s.stress_stai6_raw) + '</td>' +
         '<td class="num">' + cell(s.calm_sam_arousal) + ' → ' + cell(s.stress_sam_arousal) + '</td>' +

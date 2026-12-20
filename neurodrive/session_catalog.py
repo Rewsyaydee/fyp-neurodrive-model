@@ -2,7 +2,8 @@
 
 Reads the immutable files in ``data/raw/`` and the researcher sidecars in
 ``data/labels/``. It never edits raw data and never exposes participant names
-in exported tables; exports use the pseudonymous alias from ``aliases.json``.
+in exported tables; exports use the pseudonymous alias from ``aliases.json``
+while the local review UI shows the saved session ``display_name``.
 
 Main entry points
 -----------------
@@ -249,6 +250,25 @@ def save_aliases(aliases: Dict[str, str], labels_dir: Path = LABELS_DIR) -> None
         json.dumps({"version": 1, "aliases": aliases, "updated_at": _iso_now()}, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
+
+
+def session_display_name(
+    session_id: str,
+    session: Optional[Dict[str, Any]] = None,
+    alias: str = "",
+) -> str:
+    """Actual saved session name for the local review UI.
+
+    Prefers the custom ``session.display_name`` saved at recording time, then
+    the raw session folder id, and only falls back to the pseudonymous export
+    alias if neither is available.
+    """
+    session_meta = session or {}
+    for candidate in (session_meta.get("display_name"), session_id, alias):
+        text = str(candidate or "").strip()
+        if text:
+            return text
+    return str(session_id or "")
 
 
 def ensure_aliases(session_ids: Iterable[str], labels_dir: Path = LABELS_DIR) -> Dict[str, str]:
@@ -838,6 +858,7 @@ def summarize_session(
     taxonomy = taxonomy or load_taxonomy()
     meta = load_session_json(session_id, raw_dir)
     session = meta.get("session") or {}
+    display_name = session_display_name(session_id, session, alias)
     markers = load_markers(session_id, raw_dir)
     features = load_features(session_id, raw_dir)
     events = load_game_events(session_id, raw_dir)
@@ -953,6 +974,7 @@ def summarize_session(
 
     return {
         "id": session_id,
+        "display_name": display_name,
         "alias": alias,
         "status": status,
         "status_label": STATUS_LABELS.get(status, status),
@@ -1027,6 +1049,7 @@ def build_manifest(
             json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8"
         )
         fieldnames = [
+            "display_name",
             "alias",
             "status",
             "started_at",
@@ -1051,6 +1074,7 @@ def build_manifest(
             for item in summaries:
                 writer.writerow(
                     {
+                        "display_name": item["display_name"],
                         "alias": item["alias"],
                         "status": item["status"],
                         "started_at": item["started_at"],
@@ -1070,7 +1094,8 @@ def build_manifest(
                         "exclude_reason": item["exclude_reason"],
                     }
                 )
-        # Keep the raw-name alias mapping out of the CSV; JSON manifest is local.
+        # The local manifest CSV/JSON are private review metadata. Exports still
+        # use only the pseudonymous alias, never display_name or the raw id.
     return manifest
 
 
@@ -1208,6 +1233,7 @@ def session_detail(
 
     return {
         "summary": summary,
+        "display_name": summary.get("display_name") or session_id,
         "alias": alias,
         "taxonomy": taxonomy,
         "questionnaire_schema": questionnaire_schema(),

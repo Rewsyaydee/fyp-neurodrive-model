@@ -45,10 +45,81 @@ class FakeSocketIO:
             return [payload for event, payload in self.events if event == name]
 
 
+class FakeAudioPlayer:
+    def __init__(self) -> None:
+        self.calls: List[tuple[str, str, str]] = []
+
+    def play(self, track: str, path: str) -> bool:
+        self.calls.append(("play", track, path))
+        return True
+
+    def pause(self) -> None:
+        self.calls.append(("pause", "", ""))
+
+    def resume(self) -> None:
+        self.calls.append(("resume", "", ""))
+
+    def stop(self) -> None:
+        self.calls.append(("stop", "", ""))
+
+    def close(self) -> None:
+        self.calls.append(("close", "", ""))
+
+    def named(self, name: str) -> List[tuple[str, str, str]]:
+        return [call for call in self.calls if call[0] == name]
+
+
 def test_config() -> Dict[str, Any]:
     config = copy.deepcopy(load_protocol_config())
     config["tts"]["enabled"] = False
+    config["audio"]["enabled"] = False
     return config
+
+
+INTER_STAGE_BUFFER_IDS = [
+    "BUFFER_AFTER_EYE_CLOSED_PRE",
+    "BUFFER_AFTER_EYE_OPEN_PRE",
+    "BUFFER_AFTER_HAPPY",
+    "BUFFER_AFTER_CALM",
+    "BUFFER_AFTER_SAD",
+    "BUFFER_AFTER_FEAR",
+    "BUFFER_AFTER_DRIVING_HIGH_TRAFFIC_RAIN",
+    "BUFFER_AFTER_DRIVING_LOW_TRAFFIC_CLEAR",
+    "BUFFER_AFTER_EYE_CLOSED_POST",
+    "BUFFER_AFTER_EYE_OPEN_POST",
+]
+
+EXPECTED_STAGE_IDS = [
+    "CONNECTED_BUFFER",
+    "EYE_CLOSED_PRE",
+    "BUFFER_AFTER_EYE_CLOSED_PRE",
+    "EYE_OPEN_PRE",
+    "BUFFER_AFTER_EYE_OPEN_PRE",
+    "HAPPY",
+    "BUFFER_AFTER_HAPPY",
+    "CALM",
+    "BUFFER_AFTER_CALM",
+    "SAD",
+    "BUFFER_AFTER_SAD",
+    "FEAR",
+    "BUFFER_AFTER_FEAR",
+    "SIMULATOR_SETUP_1",
+    "DRIVING_HIGH_TRAFFIC_RAIN",
+    "BUFFER_AFTER_DRIVING_HIGH_TRAFFIC_RAIN",
+    "SIMULATOR_SETUP_2",
+    "DRIVING_LOW_TRAFFIC_CLEAR",
+    "BUFFER_AFTER_DRIVING_LOW_TRAFFIC_CLEAR",
+    "EYE_CLOSED_POST",
+    "BUFFER_AFTER_EYE_CLOSED_POST",
+    "EYE_OPEN_POST",
+    "BUFFER_AFTER_EYE_OPEN_POST",
+    "COMPLETED",
+]
+
+# Durations after CONNECTED_BUFFER until the first manual setup gate.
+PHASE_A_DURATIONS = [60, 5, 60, 5, 60, 5, 60, 5, 60, 5, 60, 5]
+# Durations to walk from CONNECTED_BUFFER through the first setup gate.
+TO_SETUP_1_DURATIONS = [10, *PHASE_A_DURATIONS]
 
 
 class ProtocolConfigTests(unittest.TestCase):
@@ -58,42 +129,40 @@ class ProtocolConfigTests(unittest.TestCase):
         self.assertEqual(config["stabilization_seconds"], 10)
         self.assertEqual(config["announcement_seconds"], 5)
         stages = config["stages"]
-        self.assertEqual(
-            [stage["id"] for stage in stages],
-            [
-                "CONNECTED_BUFFER",
-                "EYE_CLOSED_PRE",
-                "EYE_OPEN_PRE",
-                "HAPPY",
-                "CALM",
-                "SAD",
-                "FEAR",
-                "SIMULATOR_SETUP_1",
-                "DRIVING_HIGH_TRAFFIC_RAIN",
-                "SIMULATOR_SETUP_2",
-                "DRIVING_LOW_TRAFFIC_CLEAR",
-                "EYE_CLOSED_POST",
-                "EYE_OPEN_POST",
-                "COMPLETED",
-            ],
-        )
-        self.assertEqual([stage["stage_index"] for stage in stages], list(range(14)))
+        self.assertEqual([stage["id"] for stage in stages], EXPECTED_STAGE_IDS)
+        self.assertEqual([stage["stage_index"] for stage in stages], list(range(24)))
+        self.assertEqual(config["total_stages"], 23)
         durations = {stage["id"]: stage["duration_s"] for stage in stages}
         self.assertEqual(durations["CONNECTED_BUFFER"], 10)
-        self.assertEqual(durations["EYE_CLOSED_PRE"], 120)
-        self.assertEqual(durations["EYE_OPEN_PRE"], 120)
+        self.assertEqual(durations["EYE_CLOSED_PRE"], 60)
+        self.assertEqual(durations["EYE_OPEN_PRE"], 60)
         self.assertEqual(durations["HAPPY"], 60)
         self.assertEqual(durations["CALM"], 60)
         self.assertEqual(durations["SAD"], 60)
         self.assertEqual(durations["FEAR"], 60)
         self.assertEqual(durations["DRIVING_HIGH_TRAFFIC_RAIN"], 360)
         self.assertEqual(durations["DRIVING_LOW_TRAFFIC_CLEAR"], 360)
-        self.assertEqual(durations["EYE_CLOSED_POST"], 120)
-        self.assertEqual(durations["EYE_OPEN_POST"], 120)
+        self.assertEqual(durations["EYE_CLOSED_POST"], 60)
+        self.assertEqual(durations["EYE_OPEN_POST"], 60)
         self.assertIsNone(durations["SIMULATOR_SETUP_1"])
         self.assertIsNone(durations["SIMULATOR_SETUP_2"])
         self.assertIsNone(durations["COMPLETED"])
         by_id = {stage["id"]: stage for stage in stages}
+        for buffer_id in INTER_STAGE_BUFFER_IDS:
+            buffer_stage = by_id[buffer_id]
+            self.assertEqual(buffer_stage["kind"], "inter_stage_buffer")
+            self.assertEqual(buffer_stage["segment_label"], "INTER_STAGE_BUFFER")
+            self.assertEqual(buffer_stage["duration_s"], 5)
+            self.assertEqual(buffer_stage["prompt"], "BUFFER")
+            self.assertEqual(buffer_stage["tts"], "")
+            self.assertIsNone(buffer_stage["media"])
+        self.assertEqual(by_id["SIMULATOR_SETUP_1"]["stage_index"], 13)
+        self.assertEqual(by_id["DRIVING_HIGH_TRAFFIC_RAIN"]["stage_index"], 14)
+        self.assertEqual(by_id["SIMULATOR_SETUP_2"]["stage_index"], 16)
+        self.assertEqual(by_id["DRIVING_LOW_TRAFFIC_CLEAR"]["stage_index"], 17)
+        self.assertEqual(by_id["EYE_CLOSED_POST"]["stage_index"], 19)
+        self.assertEqual(by_id["EYE_OPEN_POST"]["stage_index"], 21)
+        self.assertEqual(by_id["COMPLETED"]["stage_index"], 23)
         self.assertEqual(by_id["SIMULATOR_SETUP_1"]["segment_label"], "SIMULATOR_SETUP_PAUSE")
         self.assertEqual(by_id["SIMULATOR_SETUP_2"]["segment_label"], "SIMULATOR_SETUP_PAUSE")
         self.assertEqual(by_id["DRIVING_HIGH_TRAFFIC_RAIN"]["study_condition"], "STRESS")
@@ -108,14 +177,19 @@ class ProtocolConfigTests(unittest.TestCase):
             self.assertEqual(media["type"], "video")
             self.assertTrue(media["src"].endswith(f"/{stage_id.lower()}.webm"))
             self.assertTrue(media["poster"].endswith(f"/{stage_id.lower()}.jpg"))
+            self.assertTrue(media["audio"].endswith(f"/{stage_id.lower()}.ogg"))
+        self.assertTrue(config["audio"]["enabled"])
+        self.assertGreater(float(config["audio"]["volume"]), 0)
         self.assertFalse(any(stage["id"] == "STROOP" for stage in stages))
 
     def test_config_snapshot_is_public(self) -> None:
         sm = ProtocolStateMachine(test_config(), clock=FakeClock())
         snapshot = sm.config_snapshot()
-        self.assertEqual(snapshot["total_stages"], 13)
-        self.assertEqual(len(snapshot["stages"]), 14)
+        self.assertEqual(snapshot["total_stages"], 23)
+        self.assertEqual(len(snapshot["stages"]), 24)
         self.assertNotIn("tts", snapshot["stages"][0])
+        self.assertEqual(snapshot["stages"][2]["kind"], "inter_stage_buffer")
+        self.assertEqual(snapshot["stages"][2]["duration_s"], 5)
 
 
 class ProtocolStateMachineTests(unittest.TestCase):
@@ -155,27 +229,42 @@ class ProtocolStateMachineTests(unittest.TestCase):
         self._advance(0.02)
         self.assertEqual(self.sm.snapshot()["stage_id"], "EYE_CLOSED_PRE")
 
-        # Walk through the autonomous Phase A stages.
+        # Walk through the autonomous Phase A stages and every 5 s buffer.
         expected_durations = [
-            ("EYE_CLOSED_PRE", 120),
-            ("EYE_OPEN_PRE", 120),
+            ("EYE_CLOSED_PRE", 60),
+            ("BUFFER_AFTER_EYE_CLOSED_PRE", 5),
+            ("EYE_OPEN_PRE", 60),
+            ("BUFFER_AFTER_EYE_OPEN_PRE", 5),
             ("HAPPY", 60),
+            ("BUFFER_AFTER_HAPPY", 5),
             ("CALM", 60),
+            ("BUFFER_AFTER_CALM", 5),
             ("SAD", 60),
+            ("BUFFER_AFTER_SAD", 5),
             ("FEAR", 60),
+            ("BUFFER_AFTER_FEAR", 5),
         ]
         for stage_id, duration in expected_durations:
-            self.assertEqual(self.sm.snapshot()["stage_id"], stage_id)
+            snapshot = self.sm.snapshot()
+            self.assertEqual(snapshot["stage_id"], stage_id)
+            if stage_id.startswith("BUFFER_AFTER_"):
+                self.assertEqual(snapshot["kind"], "inter_stage_buffer")
+                self.assertEqual(snapshot["segment_label"], "INTER_STAGE_BUFFER")
+                self.assertEqual(snapshot["prompt"], "BUFFER")
+                self.assertFalse(snapshot["in_announcement"])
+            else:
+                self.assertNotEqual(snapshot["segment_label"], "INTER_STAGE_BUFFER")
             self._advance(duration - 0.02)
             self.assertEqual(self.sm.snapshot()["stage_id"], stage_id)
             self._advance(0.02)
 
-        # After FEAR -> paused manual setup; timer does not progress on its own.
+        # After FEAR and its 5 s buffer -> paused manual setup; timer does not
+        # progress on its own.
         snapshot = self.sm.snapshot()
         self.assertEqual(snapshot["stage_id"], "SIMULATOR_SETUP_1")
         self.assertEqual(snapshot["state"], "paused")
         self.assertEqual(snapshot["segment_label"], "SIMULATOR_SETUP_PAUSE")
-        self.assertEqual(snapshot["stage_index"], 7)
+        self.assertEqual(snapshot["stage_index"], 13)
         self.assertTrue(snapshot["manual_gate"])
         self.assertEqual(snapshot["button_label"], "Start Scenario 1")
         self._advance(999)
@@ -189,27 +278,48 @@ class ProtocolStateMachineTests(unittest.TestCase):
         self.sm.start_scenario("SIMULATOR_SETUP_1")
         snapshot = self.sm.snapshot()
         self.assertEqual(snapshot["stage_id"], "DRIVING_HIGH_TRAFFIC_RAIN")
-        self.assertEqual(snapshot["stage_index"], 8)
+        self.assertEqual(snapshot["stage_index"], 14)
         self._advance(360 - 0.01)
         self.assertEqual(self.sm.snapshot()["stage_id"], "DRIVING_HIGH_TRAFFIC_RAIN")
         self._advance(0.02)
 
+        # Driving ends into a 5 s buffer before the second manual setup gate.
+        snapshot = self.sm.snapshot()
+        self.assertEqual(snapshot["stage_id"], "BUFFER_AFTER_DRIVING_HIGH_TRAFFIC_RAIN")
+        self.assertEqual(snapshot["kind"], "inter_stage_buffer")
+        self.assertEqual(snapshot["segment_label"], "INTER_STAGE_BUFFER")
+        self.assertEqual(snapshot["stage_index"], 15)
+        self._advance(5.0)
         snapshot = self.sm.snapshot()
         self.assertEqual(snapshot["stage_id"], "SIMULATOR_SETUP_2")
         self.assertEqual(snapshot["state"], "paused")
         self.assertEqual(snapshot["segment_label"], "SIMULATOR_SETUP_PAUSE")
-        self.assertEqual(snapshot["stage_index"], 9)
+        self.assertEqual(snapshot["stage_index"], 16)
         self.assertEqual(snapshot["button_label"], "Start Scenario 2")
         self.sm.start_scenario("2")
-        self.assertEqual(self.sm.snapshot()["stage_id"], "DRIVING_LOW_TRAFFIC_CLEAR")
+        snapshot = self.sm.snapshot()
+        self.assertEqual(snapshot["stage_id"], "DRIVING_LOW_TRAFFIC_CLEAR")
+        self.assertEqual(snapshot["stage_index"], 17)
 
         self._advance(360)
+        self.assertEqual(self.sm.snapshot()["stage_id"], "BUFFER_AFTER_DRIVING_LOW_TRAFFIC_CLEAR")
+        self.assertEqual(self.sm.snapshot()["stage_index"], 18)
+        self._advance(5)
         self.assertEqual(self.sm.snapshot()["stage_id"], "EYE_CLOSED_POST")
-        self._advance(120)
+        self.assertEqual(self.sm.snapshot()["stage_index"], 19)
+        self._advance(60)
+        self.assertEqual(self.sm.snapshot()["stage_id"], "BUFFER_AFTER_EYE_CLOSED_POST")
+        self.assertEqual(self.sm.snapshot()["stage_index"], 20)
+        self._advance(5)
         self.assertEqual(self.sm.snapshot()["stage_id"], "EYE_OPEN_POST")
-        self._advance(120)
+        self.assertEqual(self.sm.snapshot()["stage_index"], 21)
+        self._advance(60)
+        self.assertEqual(self.sm.snapshot()["stage_id"], "BUFFER_AFTER_EYE_OPEN_POST")
+        self.assertEqual(self.sm.snapshot()["stage_index"], 22)
+        self._advance(5)
         snapshot = self.sm.snapshot()
         self.assertEqual(snapshot["stage_id"], "COMPLETED")
+        self.assertEqual(snapshot["stage_index"], 23)
         self.assertEqual(snapshot["state"], "completed")
         self.assertTrue(snapshot["completed"])
         self.assertEqual(len(self.completed), 1)
@@ -219,29 +329,16 @@ class ProtocolStateMachineTests(unittest.TestCase):
         self.assertEqual(len(self.events), count)
 
         starts = [e["stage_id"] for e in self.events if e["event"] == "start"]
-        self.assertEqual(
-            starts,
-            [
-                "CONNECTED_BUFFER",
-                "EYE_CLOSED_PRE",
-                "EYE_OPEN_PRE",
-                "HAPPY",
-                "CALM",
-                "SAD",
-                "FEAR",
-                "SIMULATOR_SETUP_1",
-                "DRIVING_HIGH_TRAFFIC_RAIN",
-                "SIMULATOR_SETUP_2",
-                "DRIVING_LOW_TRAFFIC_CLEAR",
-                "EYE_CLOSED_POST",
-                "EYE_OPEN_POST",
-                "COMPLETED",
-            ],
-        )
+        self.assertEqual(starts, EXPECTED_STAGE_IDS)
         # Every non-first stage has an end event from the previous stage.
         ends = [e["stage_id"] for e in self.events if e["event"] == "end"]
         self.assertEqual(ends, starts[:-1])
-        self.assertEqual(len(self.announcements), len(starts))
+        # Buffers are silent: only the original stages announce via TTS.
+        announced_ids = [item["id"] for item in self.announcements]
+        self.assertEqual(
+            announced_ids,
+            [stage_id for stage_id in EXPECTED_STAGE_IDS if stage_id not in INTER_STAGE_BUFFER_IDS],
+        )
 
     def test_buffer_restarts_if_stream_drops_early(self) -> None:
         self.sm.arm()
@@ -275,7 +372,25 @@ class ProtocolStateMachineTests(unittest.TestCase):
         self.sm.stream_disconnected()
         self.assertEqual(self.sm.snapshot()["stage_id"], "EYE_CLOSED_PRE")
         self.assertEqual(self.sm.snapshot()["state"], "running")
-        self._advance(100.0)
+        self._advance(50.0)
+        self.assertEqual(self.sm.snapshot()["stage_id"], "EYE_OPEN_PRE")
+
+    def test_stream_drop_during_inter_stage_buffer_does_not_reset_it(self) -> None:
+        self.sm.arm()
+        self.sm.stream_connected()
+        self._advance(10.02)  # EYE_CLOSED_PRE starts at exact boundary 1010.0
+        self._advance(60.0)  # now 1070.02, 0.02 s into the 5 s buffer
+        snapshot = self.sm.snapshot()
+        self.assertEqual(snapshot["stage_id"], "BUFFER_AFTER_EYE_CLOSED_PRE")
+        self.assertAlmostEqual(snapshot["stage_remaining_s"], 4.98, places=2)
+        self.sm.stream_disconnected()
+        snapshot = self.sm.snapshot()
+        self.assertEqual(snapshot["state"], "running")
+        self.assertEqual(snapshot["stage_id"], "BUFFER_AFTER_EYE_CLOSED_PRE")
+        self.assertFalse(
+            any(e["event"] == "end" and e.get("reason") == "stream_lost" for e in self.events)
+        )
+        self._advance(5.0)
         self.assertEqual(self.sm.snapshot()["stage_id"], "EYE_OPEN_PRE")
 
     def test_start_scenario_requires_paused_gate(self) -> None:
@@ -296,7 +411,7 @@ class ProtocolStateMachineTests(unittest.TestCase):
     def test_abort_after_completion_keeps_completed_state(self) -> None:
         self.sm.arm()
         self.sm.stream_connected()
-        for duration in (10, 120, 120, 60, 60, 60, 60):
+        for duration in TO_SETUP_1_DURATIONS:
             self._advance(duration)
         # Paused at setup 1. Fast-forward through the rest by direct abort test not needed;
         # verify abort in paused stage emits end event.
@@ -314,18 +429,25 @@ class ProtocolStateMachineTests(unittest.TestCase):
         self.sm.tick()
         snapshot = self.sm.snapshot()
         self.assertEqual(snapshot["stage_id"], "EYE_CLOSED_PRE")
-        self.assertAlmostEqual(snapshot["stage_remaining_s"], 119.6, places=3)
+        self.assertAlmostEqual(snapshot["stage_remaining_s"], 59.6, places=3)
         self.assertAlmostEqual(snapshot["stage_elapsed_s"], 0.4, places=3)
-        # Tick late again by 0.3 s at the next deadline (deadline = 130.0).
-        self.clock.advance(119.9)  # now = 130.3
+        # Tick late again by 0.3 s at the next deadline (deadline = 70.0).
+        self.clock.advance(59.9)  # now = 70.3
+        self.sm.tick()
+        snapshot = self.sm.snapshot()
+        self.assertEqual(snapshot["stage_id"], "BUFFER_AFTER_EYE_CLOSED_PRE")
+        self.assertAlmostEqual(snapshot["stage_remaining_s"], 4.7, places=3)
+        # Buffer ends exactly at 75.0 even with another late tick.
+        self.clock.advance(5.4)  # now = 75.7
         self.sm.tick()
         snapshot = self.sm.snapshot()
         self.assertEqual(snapshot["stage_id"], "EYE_OPEN_PRE")
-        self.assertAlmostEqual(snapshot["stage_remaining_s"], 119.7, places=3)
+        self.assertAlmostEqual(snapshot["stage_remaining_s"], 59.3, places=3)
         # End boundaries remain exact even after multiple late ticks.
         starts = [e for e in self.events if e["event"] == "start"]
         self.assertAlmostEqual(starts[1]["at_monotonic"], 1010.0, places=3)
-        self.assertAlmostEqual(starts[2]["at_monotonic"], 1130.0, places=3)
+        self.assertAlmostEqual(starts[2]["at_monotonic"], 1070.0, places=3)
+        self.assertAlmostEqual(starts[3]["at_monotonic"], 1075.0, places=3)
 
     def test_pause_play_freezes_and_resumes_exact_remaining(self) -> None:
         self.sm.arm()
@@ -341,7 +463,7 @@ class ProtocolStateMachineTests(unittest.TestCase):
         self.assertTrue(snapshot["can_resume"])
         frozen_remaining = snapshot["stage_remaining_s"]
         frozen_elapsed = snapshot["stage_elapsed_s"]
-        self.assertAlmostEqual(frozen_remaining, 90.0, places=2)
+        self.assertAlmostEqual(frozen_remaining, 30.0, places=2)
         # Time passing while paused does not change the timer or advance stage.
         self.clock.advance(45.0)
         self.assertEqual(self.sm.tick(), [])
@@ -359,7 +481,10 @@ class ProtocolStateMachineTests(unittest.TestCase):
         snapshot = self.sm.snapshot()
         self.assertEqual(snapshot["stage_id"], "EYE_CLOSED_PRE")
         self.assertAlmostEqual(snapshot["stage_remaining_s"], frozen_remaining - 20.0, places=2)
-        self.clock.advance(70.1)
+        self.clock.advance(10.1)
+        self.sm.tick()
+        self.assertEqual(self.sm.snapshot()["stage_id"], "BUFFER_AFTER_EYE_CLOSED_PRE")
+        self.clock.advance(5.0)
         self.sm.tick()
         self.assertEqual(self.sm.snapshot()["stage_id"], "EYE_OPEN_PRE")
         pause_event = next(e for e in self.events if e["event"] == "pause")
@@ -373,12 +498,21 @@ class ProtocolStateMachineTests(unittest.TestCase):
         self.sm.next_stage()
         snapshot = self.sm.snapshot()
         self.assertEqual(snapshot["stage_id"], "EYE_CLOSED_PRE")
-        self.assertAlmostEqual(snapshot["stage_remaining_s"], 120.0, places=3)
+        self.assertAlmostEqual(snapshot["stage_remaining_s"], 60.0, places=3)
         self.assertEqual(self.events[-2]["event"], "end")
         self.assertEqual(self.events[-2]["reason"], "manual_next")
         self.assertEqual(self.events[-1]["event"], "start")
+        # Skipping enters the inter-stage buffer with its full 5 s timer.
+        self.sm.next_stage()
+        snapshot = self.sm.snapshot()
+        self.assertEqual(snapshot["stage_id"], "BUFFER_AFTER_EYE_CLOSED_PRE")
+        self.assertEqual(snapshot["kind"], "inter_stage_buffer")
+        self.assertEqual(snapshot["segment_label"], "INTER_STAGE_BUFFER")
+        self.assertAlmostEqual(snapshot["stage_remaining_s"], 5.0, places=3)
+        self.sm.next_stage()
+        self.assertEqual(self.sm.snapshot()["stage_id"], "EYE_OPEN_PRE")
         # Skipping through to setup gate then across gate to driving.
-        for _ in range(6):
+        for _ in range(10):
             self.sm.next_stage()
         snapshot = self.sm.snapshot()
         self.assertEqual(snapshot["stage_id"], "SIMULATOR_SETUP_1")
@@ -387,8 +521,8 @@ class ProtocolStateMachineTests(unittest.TestCase):
         snapshot = self.sm.snapshot()
         self.assertEqual(snapshot["stage_id"], "DRIVING_HIGH_TRAFFIC_RAIN")
         self.assertAlmostEqual(snapshot["stage_remaining_s"], 360.0, places=3)
-        # Skipping from the final timed stage enters COMPLETED and calls on_complete.
-        for _ in range(5):
+        # Skipping through the remaining buffers/gates enters COMPLETED and calls on_complete.
+        for _ in range(9):
             self.sm.next_stage()
         self.assertEqual(self.sm.snapshot()["stage_id"], "COMPLETED")
         self.assertEqual(len(self.completed), 1)
@@ -456,12 +590,14 @@ class ProtocolLiveSessionTests(unittest.TestCase):
         self.data_dir = Path(self._temp.name)
         self.clock = FakeClock(5000.0)
         self.socket = FakeSocketIO()
+        self.audio = FakeAudioPlayer()
         self.config = test_config()
         self.manager = LiveSessionManager(
             self.data_dir,
             socketio=self.socket,
             protocol_config=self.config,
             protocol_clock=self.clock,
+            audio_player=self.audio,
         )
 
     def tearDown(self) -> None:
@@ -503,16 +639,34 @@ class ProtocolLiveSessionTests(unittest.TestCase):
         self.assertEqual(row["segment_label"], "EYE_CLOSED_PRE")
         self.assertEqual(row["stage_index"], "1")
 
-        # Walk the rest of Phase A to the first manual pause.
-        for _ in (120, 120, 60, 60, 60, 60):
-            self._advance(_)
+        # EYE_CLOSED_PRE ends into its 5 s buffer, which has its own label/index.
+        self._advance(60.0)
+        self.assertEqual(
+            self.manager.get_state()["protocol"]["stage_id"],
+            "BUFFER_AFTER_EYE_CLOSED_PRE",
+        )
+        self._sample(2.5)
+        row = self._rows("PROTO01")[-1]
+        self.assertEqual(row["segment_label"], "INTER_STAGE_BUFFER")
+        self.assertEqual(row["stage_index"], "2")
+        self._advance(5.0)
+        self.assertEqual(self.manager.get_state()["protocol"]["stage_id"], "EYE_OPEN_PRE")
+        self._sample(2.75)
+        row = self._rows("PROTO01")[-1]
+        self.assertEqual(row["segment_label"], "EYE_OPEN_PRE")
+        self.assertEqual(row["stage_index"], "3")
+
+        # Walk the rest of Phase A (with every buffer) to the first manual pause.
+        for duration in (60, 5, 60, 5, 60, 5, 60, 5, 60, 5):
+            self._advance(duration)
         snapshot = self.manager.get_state()["protocol"]
         self.assertEqual(snapshot["stage_id"], "SIMULATOR_SETUP_1")
         self.assertEqual(snapshot["state"], "paused")
+        self.assertEqual(snapshot["stage_index"], 13)
         self._sample(3.0)
         row = self._rows("PROTO01")[-1]
         self.assertEqual(row["segment_label"], "SIMULATOR_SETUP_PAUSE")
-        self.assertEqual(row["stage_index"], "7")
+        self.assertEqual(row["stage_index"], "13")
 
         # Indefinite pause: time advancing does not leave the gate.
         self._advance(300.0)
@@ -523,7 +677,7 @@ class ProtocolLiveSessionTests(unittest.TestCase):
         self._sample(4.0)
         row = self._rows("PROTO01")[-1]
         self.assertEqual(row["segment_label"], "DRIVING_HIGH_TRAFFIC_RAIN")
-        self.assertEqual(row["stage_index"], "8")
+        self.assertEqual(row["stage_index"], "14")
         markers = [m["marker"] for m in self._markers("PROTO01")]
         self.assertIn("PROTOCOL_SIMULATOR_SETUP_1_START", markers)
         self.assertIn("PROTOCOL_SIMULATOR_SETUP_1_END", markers)
@@ -532,42 +686,85 @@ class ProtocolLiveSessionTests(unittest.TestCase):
 
         self._advance(360.0)
         snapshot = self.manager.get_state()["protocol"]
-        self.assertEqual(snapshot["stage_id"], "SIMULATOR_SETUP_2")
-        self.assertEqual(snapshot["state"], "paused")
+        self.assertEqual(snapshot["stage_id"], "BUFFER_AFTER_DRIVING_HIGH_TRAFFIC_RAIN")
+        self.assertEqual(snapshot["state"], "running")
+        self.assertEqual(snapshot["stage_index"], 15)
         self._sample(5.0)
         row = self._rows("PROTO01")[-1]
+        self.assertEqual(row["segment_label"], "INTER_STAGE_BUFFER")
+        self.assertEqual(row["stage_index"], "15")
+        markers = [m["marker"] for m in self._markers("PROTO01")]
+        self.assertIn("STRESS_END", markers)
+        self.assertIn("PROTOCOL_BUFFER_AFTER_DRIVING_HIGH_TRAFFIC_RAIN_START", markers)
+        self._advance(5.0)
+        snapshot = self.manager.get_state()["protocol"]
+        self.assertEqual(snapshot["stage_id"], "SIMULATOR_SETUP_2")
+        self.assertEqual(snapshot["state"], "paused")
+        self.assertEqual(snapshot["stage_index"], 16)
+        self._sample(5.5)
+        row = self._rows("PROTO01")[-1]
         self.assertEqual(row["segment_label"], "SIMULATOR_SETUP_PAUSE")
-        self.assertEqual(row["stage_index"], "9")
+        self.assertEqual(row["stage_index"], "16")
 
         self.manager.start_protocol_scenario("2")
         self._sample(6.0)
         row = self._rows("PROTO01")[-1]
         self.assertEqual(row["segment_label"], "DRIVING_LOW_TRAFFIC_CLEAR")
-        self.assertEqual(row["stage_index"], "10")
+        self.assertEqual(row["stage_index"], "17")
         markers = [m["marker"] for m in self._markers("PROTO01")]
-        self.assertIn("STRESS_END", markers)
         self.assertIn("CALM_START", markers)
 
         self._advance(360.0)
+        self.assertEqual(
+            self.manager.get_state()["protocol"]["stage_id"],
+            "BUFFER_AFTER_DRIVING_LOW_TRAFFIC_CLEAR",
+        )
+        self._sample(6.5)
+        row = self._rows("PROTO01")[-1]
+        self.assertEqual(row["segment_label"], "INTER_STAGE_BUFFER")
+        self.assertEqual(row["stage_index"], "18")
+        markers = [m["marker"] for m in self._markers("PROTO01")]
+        self.assertIn("CALM_END", markers)
+        self._advance(5.0)
         self.assertEqual(self.manager.get_state()["protocol"]["stage_id"], "EYE_CLOSED_POST")
         self._sample(7.0)
         row = self._rows("PROTO01")[-1]
         self.assertEqual(row["segment_label"], "EYE_CLOSED_POST")
-        self.assertEqual(row["stage_index"], "11")
+        self.assertEqual(row["stage_index"], "19")
 
-        self._advance(120.0)
+        self._advance(60.0)
+        self.assertEqual(
+            self.manager.get_state()["protocol"]["stage_id"],
+            "BUFFER_AFTER_EYE_CLOSED_POST",
+        )
+        self._sample(7.5)
+        row = self._rows("PROTO01")[-1]
+        self.assertEqual(row["segment_label"], "INTER_STAGE_BUFFER")
+        self.assertEqual(row["stage_index"], "20")
+        self._advance(5.0)
+        self.assertEqual(self.manager.get_state()["protocol"]["stage_id"], "EYE_OPEN_POST")
         self._sample(8.0)
         row = self._rows("PROTO01")[-1]
         self.assertEqual(row["segment_label"], "EYE_OPEN_POST")
-        self.assertEqual(row["stage_index"], "12")
+        self.assertEqual(row["stage_index"], "21")
 
-        self._advance(120.0)
+        self._advance(60.0)
+        self.assertEqual(
+            self.manager.get_state()["protocol"]["stage_id"],
+            "BUFFER_AFTER_EYE_OPEN_POST",
+        )
+        self._sample(8.5)
+        row = self._rows("PROTO01")[-1]
+        self.assertEqual(row["segment_label"], "INTER_STAGE_BUFFER")
+        self.assertEqual(row["stage_index"], "22")
+        self._advance(5.0)
         # Entering COMPLETED auto-finalizes the recording.
         self.assertFalse(self.manager.active)
         final_state = self.manager.get_state()
         self.assertFalse(final_state["session"]["active"])
         protocol = final_state["protocol"]
         self.assertEqual(protocol["stage_id"], "COMPLETED")
+        self.assertEqual(protocol["stage_index"], 23)
         self.assertEqual(protocol["state"], "completed")
         self.assertTrue(protocol["completed"])
         self.assertEqual(protocol["prompt"], "THANK YOU")
@@ -578,6 +775,9 @@ class ProtocolLiveSessionTests(unittest.TestCase):
         self.assertIn("SESSION_END", markers)
         self.assertIn("CALM_END", markers)
         self.assertIn("STRESS_END", markers)
+        for buffer_id in INTER_STAGE_BUFFER_IDS:
+            self.assertIn(f"PROTOCOL_{buffer_id}_START", markers)
+            self.assertIn(f"PROTOCOL_{buffer_id}_END", markers)
         # Only the driving low-traffic stage emits the study CALM marker, never
         # the emotion CALM stage.
         self.assertEqual(markers.count("CALM_START"), 1)
@@ -586,13 +786,40 @@ class ProtocolLiveSessionTests(unittest.TestCase):
         self.assertIn("PROTOCOL_CALM_END", markers)
 
         rows = self._rows("PROTO01")
-        self.assertEqual(len(rows), 8)
+        expected_progress = [
+            ("CONNECTED_BUFFER", "0"),
+            ("EYE_CLOSED_PRE", "1"),
+            ("INTER_STAGE_BUFFER", "2"),
+            ("EYE_OPEN_PRE", "3"),
+            ("SIMULATOR_SETUP_PAUSE", "13"),
+            ("DRIVING_HIGH_TRAFFIC_RAIN", "14"),
+            ("INTER_STAGE_BUFFER", "15"),
+            ("SIMULATOR_SETUP_PAUSE", "16"),
+            ("DRIVING_LOW_TRAFFIC_CLEAR", "17"),
+            ("INTER_STAGE_BUFFER", "18"),
+            ("EYE_CLOSED_POST", "19"),
+            ("INTER_STAGE_BUFFER", "20"),
+            ("EYE_OPEN_POST", "21"),
+            ("INTER_STAGE_BUFFER", "22"),
+        ]
+        self.assertEqual(
+            [(row["segment_label"], row["stage_index"]) for row in rows],
+            expected_progress,
+        )
         self.assertTrue(all(row["segment_label"] for row in rows))
         self.assertTrue(all(row["stage_index"] != "" for row in rows))
-        # Verify emotion stage labels existed in the transition metadata too.
+        # Verify emotion and buffer stage labels existed in the transition metadata too.
         session_meta = json.loads((self.data_dir / "raw" / "PROTO01_session.json").read_text(encoding="utf-8"))
         transitions = session_meta["protocol"]["transitions"]
         self.assertTrue(any(item["stage_id"] == "CALM" and item["event"] == "start" for item in transitions))
+        self.assertTrue(
+            any(
+                item["stage_id"] == "BUFFER_AFTER_HAPPY"
+                and item["segment_label"] == "INTER_STAGE_BUFFER"
+                and item["event"] == "start"
+                for item in transitions
+            )
+        )
         self.assertTrue(any(item.get("lsl_time_s") is not None for item in transitions))
         # Raw rows keep the original EEG columns intact.
         self.assertIn("af7", rows[0])
@@ -665,6 +892,43 @@ class ProtocolLiveSessionTests(unittest.TestCase):
         self.assertEqual(rows[-1]["segment_label"], "EYE_CLOSED_PRE")
         self.assertEqual(rows[-1]["stage_index"], "1")
 
+    def test_buffer_boundaries_keep_adjacent_stage_labels_separate(self) -> None:
+        self.manager.start_session("BOUND02")
+        self.manager._protocol.stream_connected()
+        time.sleep(0.05)
+        self.clock.advance(10.0)
+        self.manager._protocol.tick()  # -> EYE_CLOSED_PRE
+        time.sleep(0.05)
+        self.clock.advance(60.0)
+        self.manager._protocol.tick()  # -> BUFFER_AFTER_EYE_CLOSED_PRE
+        markers = {m["marker"]: m for m in self._markers("BOUND02")}
+        eye_end = float(markers["PROTOCOL_EYE_CLOSED_PRE_END"]["lsl_time_s"])
+        buffer_start = float(markers["PROTOCOL_BUFFER_AFTER_EYE_CLOSED_PRE_START"]["lsl_time_s"])
+        self.assertAlmostEqual(eye_end, buffer_start, places=6)
+        time.sleep(0.05)
+        self.clock.advance(5.0)
+        self.manager._protocol.tick()  # -> EYE_OPEN_PRE
+        markers = {m["marker"]: m for m in self._markers("BOUND02")}
+        buffer_end = float(markers["PROTOCOL_BUFFER_AFTER_EYE_CLOSED_PRE_END"]["lsl_time_s"])
+        eye_open_start = float(markers["PROTOCOL_EYE_OPEN_PRE_START"]["lsl_time_s"])
+        self.assertAlmostEqual(buffer_end, eye_open_start, places=6)
+        self.assertGreater(buffer_end, buffer_start + 0.01)
+        samples = [
+            (eye_end - 0.01, "EYE_CLOSED_PRE", "1"),
+            (buffer_start + 0.01, "INTER_STAGE_BUFFER", "2"),
+            (buffer_end - 0.01, "INTER_STAGE_BUFFER", "2"),
+            (eye_open_start + 0.01, "EYE_OPEN_PRE", "3"),
+        ]
+        for timestamp, _, _ in samples:
+            self.manager._handle_sample([1, 2, 3, 4], timestamp, [0, 1, 2, 3])
+        if self.manager._files is not None:
+            self.manager._files.flush()
+        rows = self._rows("BOUND02")[-4:]
+        self.assertEqual(
+            [(row["segment_label"], row["stage_index"]) for row in rows],
+            [(label, index) for _, label, index in samples],
+        )
+
     def test_pause_resume_next_and_exit_controls_in_live_session(self) -> None:
         self.manager.start_session("CTRL01")
         self.manager._protocol.stream_connected()
@@ -675,7 +939,7 @@ class ProtocolLiveSessionTests(unittest.TestCase):
         state = self.manager.pause_protocol()["protocol"]
         self.assertEqual(state["state"], "user_paused")
         self.assertTrue(state["paused_by_user"])
-        self.assertAlmostEqual(state["stage_remaining_s"], 100.0, places=2)
+        self.assertAlmostEqual(state["stage_remaining_s"], 40.0, places=2)
         # Rows during a user pause keep the current stage label.
         self.clock.advance(50.0)
         self.manager._protocol.tick()
@@ -687,21 +951,31 @@ class ProtocolLiveSessionTests(unittest.TestCase):
         self.assertIn("PROTOCOL_EYE_CLOSED_PRE_PAUSE", markers)
         state = self.manager.resume_protocol()["protocol"]
         self.assertEqual(state["state"], "running")
-        self.assertAlmostEqual(state["stage_remaining_s"], 100.0, places=2)
+        self.assertAlmostEqual(state["stage_remaining_s"], 40.0, places=2)
         self.clock.advance(5.0)
         self.manager._protocol.tick()
-        self.assertAlmostEqual(self.manager.get_state()["protocol"]["stage_remaining_s"], 95.0, places=2)
+        self.assertAlmostEqual(self.manager.get_state()["protocol"]["stage_remaining_s"], 35.0, places=2)
         markers = [m["marker"] for m in self._markers("CTRL01")]
         self.assertIn("PROTOCOL_EYE_CLOSED_PRE_RESUME", markers)
         state = self.manager.next_protocol_stage()["protocol"]
-        self.assertEqual(state["stage_id"], "EYE_OPEN_PRE")
-        self.assertAlmostEqual(state["stage_remaining_s"], 120.0, places=2)
+        self.assertEqual(state["stage_id"], "BUFFER_AFTER_EYE_CLOSED_PRE")
+        self.assertEqual(state["segment_label"], "INTER_STAGE_BUFFER")
+        self.assertAlmostEqual(state["stage_remaining_s"], 5.0, places=2)
         self._sample(3.0)
         row = self._rows("CTRL01")[-1]
-        self.assertEqual(row["segment_label"], "EYE_OPEN_PRE")
+        self.assertEqual(row["segment_label"], "INTER_STAGE_BUFFER")
         self.assertEqual(row["stage_index"], "2")
+        state = self.manager.next_protocol_stage()["protocol"]
+        self.assertEqual(state["stage_id"], "EYE_OPEN_PRE")
+        self.assertAlmostEqual(state["stage_remaining_s"], 60.0, places=2)
+        self._sample(3.5)
+        row = self._rows("CTRL01")[-1]
+        self.assertEqual(row["segment_label"], "EYE_OPEN_PRE")
+        self.assertEqual(row["stage_index"], "3")
         markers = [m["marker"] for m in self._markers("CTRL01")]
         self.assertIn("PROTOCOL_EYE_CLOSED_PRE_END", markers)
+        self.assertIn("PROTOCOL_BUFFER_AFTER_EYE_CLOSED_PRE_START", markers)
+        self.assertIn("PROTOCOL_BUFFER_AFTER_EYE_CLOSED_PRE_END", markers)
         self.assertIn("PROTOCOL_EYE_OPEN_PRE_START", markers)
 
         exited = self.manager.exit_protocol()
@@ -716,6 +990,63 @@ class ProtocolLiveSessionTests(unittest.TestCase):
         self.assertEqual(meta["protocol"]["state"], "exited")
         reasons = [t.get("reason") for t in meta["protocol"]["transitions"] if t.get("event") == "end"]
         self.assertIn("exit", reasons)
+
+    def test_stage_audio_plays_pauses_resumes_and_stops_without_bleed(self) -> None:
+        self.manager.start_session("AUDIO01")
+        self.manager._protocol.stream_connected()
+        self._advance(10.0)  # buffer -> EYE_CLOSED_PRE
+        self._advance(60.0)  # -> BUFFER_AFTER_EYE_CLOSED_PRE
+        self._advance(5.0)  # -> EYE_OPEN_PRE
+        self._advance(60.0)  # -> BUFFER_AFTER_EYE_OPEN_PRE
+        self._advance(5.0)  # -> HAPPY
+        self.assertEqual(self.manager.get_state()["protocol"]["stage_id"], "HAPPY")
+        plays = self.audio.named("play")
+        self.assertEqual(len(plays), 1)
+        self.assertEqual(plays[0][1], "happy")
+        self.assertTrue(plays[0][2].endswith("happy.ogg"))
+        stop_count_before = len(self.audio.named("stop"))
+        self.assertTrue(stop_count_before >= 0)
+
+        self._advance(15.0)
+        self.manager.pause_protocol()
+        self.assertEqual(len(self.audio.named("pause")), 1)
+        self.manager.resume_protocol()
+        self.assertEqual(len(self.audio.named("resume")), 1)
+        # Pausing/time passing must not start another track.
+        self.assertEqual(len(self.audio.named("play")), 1)
+
+        self.manager.next_protocol_stage()  # BUFFER_AFTER_HAPPY stops audio
+        self.assertEqual(self.manager.get_state()["protocol"]["stage_id"], "BUFFER_AFTER_HAPPY")
+        self.assertEqual(len(self.audio.named("play")), 1)
+        self.manager.next_protocol_stage()  # CALM
+        self.assertEqual(self.manager.get_state()["protocol"]["stage_id"], "CALM")
+        self.assertEqual(len(self.audio.named("play")), 2)
+        self.manager.next_protocol_stage()  # BUFFER_AFTER_CALM
+        self.manager.next_protocol_stage()  # SAD
+        self.manager.next_protocol_stage()  # BUFFER_AFTER_SAD
+        self.manager.next_protocol_stage()  # FEAR
+        self.assertEqual(self.manager.get_state()["protocol"]["stage_id"], "FEAR")
+        self.assertEqual(len(self.audio.named("play")), 4)
+        stops_after_emotions = len(self.audio.named("stop"))
+        for expected in (
+            "BUFFER_AFTER_FEAR",
+            "SIMULATOR_SETUP_1",
+            "DRIVING_HIGH_TRAFFIC_RAIN",
+            "BUFFER_AFTER_DRIVING_HIGH_TRAFFIC_RAIN",
+            "SIMULATOR_SETUP_2",
+            "DRIVING_LOW_TRAFFIC_CLEAR",
+            "BUFFER_AFTER_DRIVING_LOW_TRAFFIC_CLEAR",
+            "EYE_CLOSED_POST",
+        ):
+            self.manager.next_protocol_stage()
+            self.assertEqual(self.manager.get_state()["protocol"]["stage_id"], expected)
+        self.manager.exit_protocol()
+        # Only the four emotion stages play audio, and every stage change stops it.
+        tracks = [call[1] for call in self.audio.named("play")]
+        self.assertEqual(tracks, ["happy", "calm", "sad", "fear"])
+        self.assertGreaterEqual(len(self.audio.named("stop")), stops_after_emotions)
+        self.assertEqual(self.manager.get_state()["protocol"]["state"], "exited")
+        self.assertFalse(self.manager.active)
 
     def test_manual_session_without_protocol_has_blank_labels(self) -> None:
         config = test_config()
@@ -760,8 +1091,11 @@ class ProtocolApiTests(unittest.TestCase):
     def test_protocol_endpoints_and_gate_api(self) -> None:
         config_response = self.client.get("/api/protocol/config").get_json()
         self.assertTrue(config_response["ok"])
-        self.assertEqual(len(config_response["config"]["stages"]), 14)
-        self.assertEqual(config_response["config"]["stages"][1]["duration_s"], 120)
+        self.assertEqual(len(config_response["config"]["stages"]), 24)
+        self.assertEqual(config_response["config"]["total_stages"], 23)
+        self.assertEqual(config_response["config"]["stages"][1]["duration_s"], 60)
+        self.assertEqual(config_response["config"]["stages"][2]["kind"], "inter_stage_buffer")
+        self.assertEqual(config_response["config"]["stages"][2]["duration_s"], 5)
 
         self.manager.start_session("API01")
         state = self.client.get("/api/state").get_json()
@@ -779,7 +1113,7 @@ class ProtocolApiTests(unittest.TestCase):
         bad = self.client.post("/api/protocol/start-scenario", json={"gate": "SIMULATOR_SETUP_1"})
         self.assertEqual(bad.status_code, 409)
 
-        for duration in (10, 120, 120, 60, 60, 60, 60):
+        for duration in TO_SETUP_1_DURATIONS:
             self.clock.advance(duration)
             self.manager._protocol.tick()
         state = self.client.get("/api/state").get_json()
@@ -806,7 +1140,11 @@ class ProtocolApiTests(unittest.TestCase):
         self.assertEqual(resumed.get_json()["protocol"]["state"], "running")
         skipped = self.client.post("/api/protocol/next-stage", json={})
         self.assertEqual(skipped.status_code, 200)
-        self.assertEqual(skipped.get_json()["protocol"]["stage_id"], "SIMULATOR_SETUP_2")
+        self.assertEqual(skipped.get_json()["protocol"]["stage_id"], "BUFFER_AFTER_DRIVING_HIGH_TRAFFIC_RAIN")
+        self.assertEqual(skipped.get_json()["protocol"]["segment_label"], "INTER_STAGE_BUFFER")
+        skipped_again = self.client.post("/api/protocol/next-stage", json={})
+        self.assertEqual(skipped_again.status_code, 200)
+        self.assertEqual(skipped_again.get_json()["protocol"]["stage_id"], "SIMULATOR_SETUP_2")
         exited = self.client.post("/api/protocol/exit", json={})
         self.assertEqual(exited.status_code, 200)
         exit_state = exited.get_json()

@@ -3,7 +3,10 @@
   "api_url": "http://127.0.0.1:5000",
   "stage_overlay": {
     "enabled": true,
-    "url": "http://127.0.0.1:5000/stage-overlay"
+    "url": "http://127.0.0.1:5000/stage-overlay",
+    "width": 1280,
+    "height": 170,
+    "margin": 12
   },
   "protocol_controls": {
     "enabled": true,

@@ -45,7 +45,7 @@ LOGGER = logging.getLogger("neurodrive.hud")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = REPO_ROOT / "config" / "hud.json"
-HUD_SERVER_EXIT_GRACE_S = 20.0
+HUD_SERVER_EXIT_GRACE_S = 5.0
 
 if __package__:
     from .hud_client import http_json
@@ -58,6 +58,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "stage_overlay": {
         "enabled": True,
         "url": "http://127.0.0.1:5000/stage-overlay",
+        "width": 1280,
+        "height": 170,
+        "margin": 12,
     },
     "protocol_controls": {
         "enabled": True,
@@ -292,6 +295,9 @@ def run_overlay(args: argparse.Namespace) -> int:
             self._registered_hotkeys: Dict[int, str] = {}
             self._action_for_id: Dict[int, str] = {}
             self._current_mode = str(config.get("mode", "participant"))
+            self._last_visible_mode = (
+                self._current_mode if self._current_mode in ("participant", "researcher") else "participant"
+            )
             self._segment_active = False
             self._loaded = False
             self._hotkey_filter: Optional[HotkeyFilter] = None
@@ -359,6 +365,8 @@ def run_overlay(args: argparse.Namespace) -> int:
         # ----------------------------------------------------------
         def set_mode(self, mode: str) -> None:
             mode = mode if mode in ("participant", "researcher", "hidden") else "participant"
+            if mode != "hidden":
+                self._last_visible_mode = mode
             self._current_mode = mode
             if mode == "hidden":
                 self.hide()
@@ -381,6 +389,17 @@ def run_overlay(args: argparse.Namespace) -> int:
             if bar is not None:
                 bar.set_hud_visible(True)
             LOGGER.info("HUD mode: %s", mode)
+
+        def hide_hud(self) -> None:
+            if self._current_mode == "hidden":
+                return
+            self.set_mode("hidden")
+
+        def toggle_hidden(self) -> None:
+            if self._current_mode == "hidden":
+                self.set_mode(getattr(self, "_last_visible_mode", "participant") or "participant")
+            else:
+                self.hide_hud()
 
         def _run_js(self, script: str) -> None:
             if self._loaded:
@@ -472,8 +491,11 @@ def run_overlay(args: argparse.Namespace) -> int:
             if not action:
                 return
             LOGGER.info("Hotkey action: %s", action)
-            if action in ("participant", "researcher", "hidden"):
+            if action in ("participant", "researcher"):
                 self.set_mode(action)
+                return
+            if action == "hidden":
+                self.toggle_hidden()
                 return
             segment_actions = {
                 "segment": None,
@@ -572,7 +594,11 @@ def run_overlay(args: argparse.Namespace) -> int:
     stage_url = str(stage_config.get("url") or "http://127.0.0.1:5000/stage-overlay")
 
     class StageOverlayWindow(QWebEngineView):
-        """Click-through full-screen protocol prompt/media layer (transparent when idle)."""
+        """Compact click-through top-center protocol prompt banner.
+
+        Never full-screen and never darkens the desktop: the full dark backdrop
+        and videos live only inside the browser dashboard tab.
+        """
 
         def __init__(self) -> None:
             super().__init__()
@@ -594,15 +620,20 @@ def run_overlay(args: argparse.Namespace) -> int:
             page.setAudioMuted(True)
             self._visible_enabled = True
             self._loaded = False
-            self._place_fullscreen()
+            self._place_banner()
             self.loadFinished.connect(self._on_load_finished)
             self.load(QUrl(stage_url))
 
-        def _place_fullscreen(self) -> None:
+        def _place_banner(self) -> None:
             geometry = window._screen_geometry()
             if geometry is None:
                 return
-            self.setGeometry(geometry)
+            margin = int(stage_config.get("margin", 12) or 12)
+            width = min(int(stage_config.get("width", 1280) or 1280), max(320, geometry.width() - margin * 2))
+            height = min(int(stage_config.get("height", 170) or 170), max(90, geometry.height() - margin * 2))
+            x = geometry.center().x() - width // 2
+            y = geometry.top() + margin
+            self.setGeometry(x, y, width, height)
 
         def _apply_native_styles(self) -> None:
             hwnd = int(self.winId())
@@ -632,7 +663,7 @@ def run_overlay(args: argparse.Namespace) -> int:
 
         def show_overlay(self) -> None:
             self._visible_enabled = True
-            self._place_fullscreen()
+            self._place_banner()
             self.show()
             self._apply_native_styles()
             self._send_enabled()
@@ -643,12 +674,13 @@ def run_overlay(args: argparse.Namespace) -> int:
             self.hide()
 
     class ProtocolControlBar(QWidget):
-        """Small clickable always-on-top bar for Pause/Play, Next Stage, Exit."""
+        """Small clickable always-on-top bar: Pause/Play, Next, Hide HUD, Exit."""
 
         state_changed = Signal(object)
 
         def __init__(self) -> None:
             super().__init__()
+            from PySide6.QtGui import QKeySequence, QShortcut
             from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton
 
             controls_config = config.get("protocol_controls") or {}
@@ -656,7 +688,6 @@ def run_overlay(args: argparse.Namespace) -> int:
             self._stop_event = threading.Event()
             self._hud_visible = True
             self._state: Optional[Dict[str, Any]] = None
-            self._synced_at = time.monotonic()
             self._exit_armed_until = 0.0
             self._posting = False
             self.setWindowTitle("NeuroDrive Protocol Controls")
@@ -665,8 +696,8 @@ def run_overlay(args: argparse.Namespace) -> int:
                 Qt.FramelessWindowHint
                 | Qt.WindowStaysOnTopHint
                 | Qt.Tool
-                | Qt.WindowDoesNotAcceptFocus
             )
+            self.setFocusPolicy(Qt.StrongFocus)
             self.setAttribute(Qt.WA_ShowWithoutActivating, True)
             self.setStyleSheet(
                 "#protocolControlBar { background: rgba(4, 1, 3, 0.95); "
@@ -681,6 +712,8 @@ def run_overlay(args: argparse.Namespace) -> int:
                 "border-color: rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.03); }"
                 "#protocolControlBar QPushButton#pcExitBtn { border-color: rgba(248, 113, 113, 0.7); "
                 "color: #ffd1d1; }"
+                "#protocolControlBar QPushButton#pcHideBtn { border-color: rgba(255, 209, 102, 0.55); "
+                "color: #ffe6b0; }"
                 "#protocolControlBar QPushButton#pcGateBtn { background: #ffd166; color: #20040c; "
                 "border: none; }"
             )
@@ -692,6 +725,8 @@ def run_overlay(args: argparse.Namespace) -> int:
             self.gate_btn.setObjectName("pcGateBtn")
             self.pause_btn = QPushButton("Pause")
             self.next_btn = QPushButton("Next Stage")
+            self.hide_btn = QPushButton("Hide HUD")
+            self.hide_btn.setObjectName("pcHideBtn")
             self.exit_btn = QPushButton("Exit")
             self.exit_btn.setObjectName("pcExitBtn")
             for widget in (
@@ -699,13 +734,18 @@ def run_overlay(args: argparse.Namespace) -> int:
                 self.gate_btn,
                 self.pause_btn,
                 self.next_btn,
+                self.hide_btn,
                 self.exit_btn,
             ):
                 layout.addWidget(widget)
             self.gate_btn.clicked.connect(self._on_gate)
             self.pause_btn.clicked.connect(self._on_pause)
             self.next_btn.clicked.connect(self._on_next)
+            self.hide_btn.clicked.connect(self._on_hide_hud)
             self.exit_btn.clicked.connect(self._on_exit)
+            self._esc_shortcut = QShortcut(QKeySequence(Qt.Key_Escape), self)
+            self._esc_shortcut.setContext(Qt.WidgetWithChildrenShortcut)
+            self._esc_shortcut.activated.connect(self._on_hide_hud)
             self.gate_btn.hide()
             self.adjustSize()
             self.state_changed.connect(self._apply_state, Qt.QueuedConnection)
@@ -776,15 +816,34 @@ def run_overlay(args: argparse.Namespace) -> int:
             if stage_id:
                 self._post("/api/protocol/start-scenario", {"gate": stage_id})
 
+        def _on_hide_hud(self) -> None:
+            try:
+                window.hide_hud()
+            except Exception:
+                self.hide()
+
+        def keyPressEvent(self, event):  # noqa: N802 - Qt API
+            if event.key() == Qt.Key_Escape:
+                self._on_hide_hud()
+                event.accept()
+                return
+            super().keyPressEvent(event)
+
         def _apply_state(self, state: Any) -> None:
             protocol = state.get("protocol") if isinstance(state, dict) else None
             self._state = protocol if isinstance(protocol, dict) else None
-            self._synced_at = time.monotonic()
             if not self._state:
                 self._apply_visibility()
                 return
             protocol = self._state
             state_name = str(protocol.get("state") or "")
+            if state_name in ("completed", "exited", "aborted"):
+                # Dismiss the whole overlay cleanly once the protocol is done/exited.
+                try:
+                    window.hide_hud()
+                except Exception:
+                    self.hide()
+                return
             stage_id = str(protocol.get("stage_id") or "")
             segment = str(protocol.get("segment_label") or stage_id or "PROTOCOL")
             if state_name == "paused":
@@ -835,8 +894,9 @@ def run_overlay(args: argparse.Namespace) -> int:
                 return
             self.adjustSize()
             width = self.width()
+            height = self.height()
             x = geometry.center().x() - width // 2
-            y = geometry.top() + self._margin
+            y = geometry.bottom() - height - self._margin + 1
             self.move(x, y)
 
         def _apply_topmost(self) -> None:

@@ -29,6 +29,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from neurodrive.artifacts import ArtifactConfig, epoch_quality
+from neurodrive.audio import StageAudioPlayer
 from neurodrive.features import CHANNELS, FeatureConfig, extract_epoch_features
 from neurodrive.protocol import ProtocolError, ProtocolStateMachine, load_protocol_config
 from neurodrive.tts import SpeechQueue
@@ -40,6 +41,7 @@ except Exception:  # pragma: no cover
     pylsl = None
 
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_VERSION = 1
 DEFAULT_SAMPLE_RATE = 256.0
 WINDOW_SECONDS = 2.0
@@ -299,6 +301,7 @@ class LiveSessionManager:
         protocol_config: Optional[Dict[str, Any]] = None,
         speech_queue: Optional[SpeechQueue] = None,
         protocol_clock: Optional[Callable[[], float]] = None,
+        audio_player: Optional[Any] = None,
     ):
         self._data_dir = Path(data_dir)
         self._raw_dir = self._data_dir / "raw"
@@ -325,6 +328,12 @@ class LiveSessionManager:
             rate=int(tts_cfg.get("rate", 0) or 0),
             volume=int(tts_cfg.get("volume", 100) or 100),
             voice=str(tts_cfg.get("voice") or ""),
+        )
+        audio_cfg = self._protocol_config.get("audio") or {}
+        self._stage_audio = audio_player if audio_player is not None else StageAudioPlayer(
+            enabled=bool(audio_cfg.get("enabled", True)),
+            volume=float(audio_cfg.get("volume", 0.85) or 0.85),
+            log=print,
         )
         self._protocol_transition_log: List[Dict[str, Any]] = []
         self._protocol_wake = threading.Event()
@@ -581,6 +590,7 @@ class LiveSessionManager:
             record["host_time_iso"] = boundary_host
             self._protocol_transition_log.append(record)
             self._write_metadata_locked()
+            self._apply_protocol_audio(event)
         self._emit_state(force=True)
 
     def _label_for_sample_locked(self, timestamp: float) -> Tuple[str, Optional[int]]:
@@ -600,10 +610,40 @@ class LiveSessionManager:
             return "", None
         return str(snapshot.get("segment_label") or ""), snapshot.get("stage_index")
 
+    def _stage_audio_path(self, stage: Optional[Dict[str, Any]]) -> Optional[Path]:
+        if not stage:
+            return None
+        media = stage.get("media") or {}
+        audio_url = str(media.get("audio") or "").strip()
+        if audio_url:
+            relative = audio_url.lstrip("/")
+            if relative.startswith("static/"):
+                return PROJECT_ROOT / relative
+        return PROJECT_ROOT / "static" / "protocol" / "audio" / f"{str(stage.get('id') or '').lower()}.ogg"
+
+    def _apply_protocol_audio(self, event: Dict[str, Any]) -> None:
+        event_type = str(event.get("event") or "")
+        stage_id = str(event.get("stage_id") or "")
+        kind = str(event.get("kind") or "")
+        stage = self._protocol.stage_by_id.get(stage_id)
+        if event_type == "start":
+            if kind == "emotion" and stage is not None:
+                path = self._stage_audio_path(stage)
+                if path is not None:
+                    self._stage_audio.play(stage_id.lower(), str(path))
+            else:
+                self._stage_audio.stop()
+        elif event_type == "end":
+            self._stage_audio.stop()
+        elif event_type == "pause" and kind == "emotion":
+            self._stage_audio.pause()
+        elif event_type == "resume" and kind == "emotion":
+            self._stage_audio.resume()
+
     def _on_protocol_announce(self, stage: Dict[str, Any]) -> None:
         if not self._active:
             return
-        text = str(stage.get("tts") or stage.get("prompt") or "").strip()
+        text = str(stage.get("tts") or "").strip()
         if text:
             self._tts.speak(text)
 
@@ -757,6 +797,7 @@ class LiveSessionManager:
             self._protocol_thread = None
             self._buffer = []
             self._eeg_pending = []
+            self._stage_audio.stop()
 
         self._emit_state(force=True)
         return self.get_state()
@@ -766,6 +807,9 @@ class LiveSessionManager:
             self.end_session()
         finally:
             self._tts.stop()
+            close_audio = getattr(self._stage_audio, "close", None)
+            if callable(close_audio):
+                close_audio()
             outlet = self._marker_outlet
             self._marker_outlet = None
             if outlet is not None:

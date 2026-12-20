@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>NeuroDrive Stage Overlay</title>
+<title>NeuroDrive Stage Banner</title>
 <style>
     :root {
         --accent: #ff85a2;
@@ -11,7 +11,6 @@
         --muted: rgba(255, 255, 255, 0.72);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    .hidden { display: none !important; }
     html, body {
         width: 100%;
         height: 100%;
@@ -26,20 +25,10 @@
         position: fixed;
         inset: 0;
         display: none;
-        align-items: center;
-        justify-content: center;
-    }
-    body.mode-full #stageOverlay {
-        display: flex;
-        background:
-            radial-gradient(1200px 600px at 50% -10%, rgba(50, 8, 24, 0.95) 0%, rgba(2, 1, 3, 0.99) 55%, #000 100%);
-        opacity: 1;
     }
     body.mode-banner #stageOverlay {
         display: flex;
-        align-items: flex-start;
-        justify-content: center;
-        padding-top: 22px;
+        padding: 0;
         background: transparent;
     }
     .stage-card {
@@ -49,109 +38,83 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: clamp(14px, 2.6vh, 34px);
-        padding: clamp(20px, 4vh, 56px);
+        gap: 5px;
+        padding: 10px 24px 12px;
         text-align: center;
-    }
-    body.mode-banner .stage-card {
-        width: min(1560px, 88vw);
-        height: auto;
-        padding: 18px 30px 20px;
-        border-radius: 22px;
-        border: 1px solid rgba(255, 255, 255, 0.16);
-        background: rgba(2, 1, 3, 0.94);
-        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
-        gap: 8px;
+        border-radius: 18px;
+        border: 1px solid rgba(255, 133, 162, 0.5);
+        background: rgba(4, 1, 3, 0.94);
+        box-shadow: 0 14px 44px rgba(0, 0, 0, 0.55);
+        overflow: hidden;
     }
     .stage-meta {
         display: flex;
         align-items: center;
         justify-content: center;
-        gap: 14px;
+        gap: 10px;
         font-family: "Cascadia Code", Consolas, ui-monospace, monospace;
-        font-size: clamp(12px, 1.5vh, 18px);
-        letter-spacing: 0.16em;
+        font-size: clamp(10px, 1.05vw, 13px);
+        letter-spacing: 0.14em;
         text-transform: uppercase;
         color: var(--muted);
     }
     .stage-chip {
-        padding: 5px 12px;
+        padding: 2px 9px;
         border-radius: 999px;
         border: 1px solid rgba(255, 255, 255, 0.2);
         background: rgba(255, 255, 255, 0.06);
         color: #fff;
     }
-    .media {
-        flex: 1 1 auto;
-        min-height: 0;
-        width: 100%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-    }
-    body.mode-banner .media { display: none; }
-    .media video, .media img {
-        max-width: 100%;
-        max-height: 100%;
-        width: auto;
-        height: auto;
-        object-fit: contain;
-        border-radius: 18px;
-        box-shadow: 0 28px 80px rgba(0, 0, 0, 0.7);
-        background: #000;
-    }
-    .media video { width: 100%; height: 100%; }
     .prompt {
-        font-size: clamp(64px, 16vh, 240px);
+        font-size: clamp(22px, 2.5vw, 36px);
         font-weight: 800;
-        line-height: 0.98;
-        letter-spacing: 0.03em;
+        line-height: 1.08;
+        letter-spacing: 0.02em;
         text-transform: uppercase;
         color: #fff;
-        text-shadow: 0 0 80px rgba(255, 133, 162, 0.45);
+        text-shadow: 0 0 36px rgba(255, 133, 162, 0.35);
         white-space: pre-line;
-        max-width: 96vw;
+        max-width: 100%;
     }
-    body.has-media .prompt { font-size: clamp(34px, 5.6vh, 82px); flex: 0 0 auto; }
     body.long-prompt .prompt {
-        font-size: clamp(30px, 5.2vh, 70px);
-        line-height: 1.28;
+        font-size: clamp(16px, 1.65vw, 24px);
+        line-height: 1.22;
         text-transform: none;
         letter-spacing: 0;
-        max-width: 1500px;
     }
     body.driving-prompt .prompt {
-        font-size: clamp(40px, 8vh, 120px);
-        line-height: 1.1;
+        font-size: clamp(19px, 2.0vw, 30px);
+        line-height: 1.12;
         text-transform: none;
         letter-spacing: 0.01em;
     }
-    body.buffer-prompt .prompt { font-size: clamp(44px, 10vh, 140px); line-height: 1.15; }
-    body.completed-prompt .prompt { font-size: clamp(88px, 22vh, 300px); letter-spacing: 0.06em; }
+    body.buffer-prompt .prompt {
+        font-size: clamp(20px, 2.1vw, 30px);
+        line-height: 1.15;
+        text-transform: uppercase;
+    }
     .timer-row {
         display: flex;
         align-items: center;
         justify-content: center;
-        gap: 18px;
+        gap: 14px;
         flex: 0 0 auto;
     }
     .timer {
         font-family: "Cascadia Code", Consolas, ui-monospace, monospace;
-        font-size: clamp(32px, 6vh, 86px);
+        font-size: clamp(20px, 1.9vw, 28px);
         font-weight: 700;
         line-height: 1;
         font-variant-numeric: tabular-nums;
         color: var(--warn);
     }
-    body.mode-banner .timer { font-size: clamp(24px, 4.6vh, 52px); }
     .progress {
-        width: min(720px, 56vw);
-        height: 10px;
+        width: clamp(180px, 24vw, 420px);
+        height: 7px;
         border-radius: 999px;
         background: rgba(255, 255, 255, 0.16);
         overflow: hidden;
     }
-    body.mode-banner .progress { width: min(520px, 40vw); height: 7px; }
     .progress > span {
         display: block;
         height: 100%;
@@ -161,15 +124,15 @@
         transition: width 0.2s linear;
     }
     .sub {
-        font-size: clamp(16px, 2.4vh, 28px);
+        font-size: clamp(12px, 1.1vw, 15px);
         color: var(--muted);
-        max-width: 1200px;
-        line-height: 1.35;
+        line-height: 1.25;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 100%;
     }
-    body.mode-banner .sub { font-size: clamp(13px, 1.7vh, 20px); }
-    body.long-prompt.mode-banner .prompt { font-size: clamp(19px, 3vh, 40px); line-height: 1.26; }
-    body.driving-prompt.mode-banner .prompt { font-size: clamp(22px, 3.8vh, 50px); line-height: 1.12; }
-    body.mode-banner .stage-meta { font-size: clamp(10px, 1.2vh, 14px); }
+    .sub:empty { display: none; }
 </style>
 </head>
 <body class="mode-hidden">
@@ -178,10 +141,6 @@
         <div class="stage-meta">
             <span id="stageStep">STAGE</span>
             <span class="stage-chip" id="stageChip">--</span>
-        </div>
-        <div class="media" id="media">
-            <video id="video" playsinline muted preload="auto"></video>
-            <img id="image" alt="" class="hidden">
         </div>
         <div class="prompt" id="prompt"></div>
         <div class="timer-row">
@@ -195,9 +154,7 @@
 (function () {
     "use strict";
     const $ = (id) => document.getElementById(id);
-    const state = { protocol: null, syncedAt: 0, config: null, modeHidden: false };
-    const preloaded = new Map();
-    const eeg = { mediaKey: "" };
+    const state = { protocol: null, syncedAt: 0, enabled: true };
 
     function clock(seconds) {
         const value = Math.max(0, Math.ceil(Number(seconds) || 0));
@@ -205,166 +162,47 @@
     }
 
     window.setStageOverlayEnabled = function (enabled) {
-        state.modeHidden = !enabled;
+        state.enabled = Boolean(enabled);
         render();
     };
 
-    async function loadConfig() {
-        try {
-            const res = await fetch("/api/protocol/config", { cache: "no-store" });
-            if (!res.ok) return;
-            const data = await res.json();
-            if (data && data.ok && data.config) {
-                state.config = data.config;
-                const seen = new Set();
-                (data.config.stages || []).forEach((stage) => {
-                    const media = stage && stage.media;
-                    if (!media) return;
-                    [media.poster, media.image].forEach((src) => {
-                        if (!src || seen.has(src)) return;
-                        seen.add(src);
-                        const img = new Image();
-                        img.src = src;
-                    });
-                    if (media.type === "video" && media.src && !seen.has(media.src)) {
-                        seen.add(media.src);
-                        const v = document.createElement("video");
-                        v.preload = "auto";
-                        v.muted = true;
-                        v.playsInline = true;
-                        v.src = media.src;
-                        v.load();
-                        preloaded.set(media.src, v);
-                    }
-                });
-            }
-        } catch (error) { /* ignore */ }
-    }
-
-    function stopVideo() {
-        const video = $("video");
-        try { video.pause(); } catch (error) { /* ignore */ }
-        eeg.mediaKey = "";
-    }
-
-    function setMedia(protocol, full) {
-        const wrap = $("media");
-        const video = $("video");
-        const image = $("image");
-        if (!full || !protocol.media || protocol.kind === "completion") {
-            wrap.style.display = "none";
-            image.classList.add("hidden");
-            video.classList.add("hidden");
-            try { video.pause(); } catch (error) { /* ignore */ }
-            eeg.mediaKey = "";
-            return;
-        }
-        wrap.style.display = "flex";
-        const media = protocol.media;
-        const key = String(protocol.stage_id || "") + "|" + String(media.src || media.image || "");
-        if (media.type === "video" && media.src) {
-            image.classList.add("hidden");
-            video.classList.remove("hidden");
-            if (eeg.mediaKey !== key) {
-                eeg.mediaKey = key;
-                try { video.pause(); } catch (error) { /* ignore */ }
-                video.src = media.src;
-                video.poster = media.poster || "";
-                const muted = !state.config || state.config.video_muted !== false;
-                video.muted = muted;
-                video.defaultMuted = muted;
-                video.load();
-                const startAt = Math.max(0, Math.min(Number(protocol.stage_elapsed_s || 0), 59.2));
-                const play = () => {
-                    if (eeg.mediaKey !== key) return;
-                    const current = state.protocol;
-                    if (!current || current.state !== "running") return;
-                    try {
-                        if (Number.isFinite(video.duration) && startAt < video.duration - 0.3) video.currentTime = startAt;
-                    } catch (error) { /* ignore */ }
-                    video.play().catch(() => {});
-                };
-                if (protocol.state === "user_paused") {
-                    try {
-                        if (Number.isFinite(video.duration) && startAt < video.duration - 0.3) video.currentTime = startAt;
-                    } catch (error) { /* ignore */ }
-                    video.pause();
-                } else if (video.readyState >= 1) play();
-                else video.addEventListener("loadedmetadata", play, { once: true });
-            } else if (protocol.state === "user_paused") {
-                if (!video.paused) video.pause();
-            } else if (video.paused && protocol.state === "running") {
-                video.play().catch(() => {});
-            }
-        } else {
-            video.classList.add("hidden");
-            try { video.pause(); } catch (error) { /* ignore */ }
-            image.classList.remove("hidden");
-            const src = media.image || media.poster || "";
-            if (image.dataset.src !== src) {
-                image.dataset.src = src;
-                image.src = src;
-            }
-            eeg.mediaKey = key;
-        }
-    }
-
     function computeMode(protocol) {
+        if (!state.enabled) return "hidden";
         if (!protocol || !protocol.enabled || !protocol.stage_id) return "hidden";
-        if (state.modeHidden) return "hidden";
-        if (!["waiting_for_stream", "running", "user_paused", "paused", "completed"].includes(protocol.state)) return "hidden";
-        const kind = protocol.kind || "";
-        if (kind === "completion" || protocol.state === "completed") return "full";
-        if (kind === "setup" || kind === "driving") {
-            const elapsed = Number(protocol.stage_elapsed_s || 0);
-            const announce = Number(protocol.announcement_seconds || 5);
-            return elapsed < announce ? "full" : "banner";
-        }
-        return "full";
+        if (!["running", "user_paused", "paused"].includes(protocol.state)) return "hidden";
+        return "banner";
     }
 
     function render() {
         const protocol = state.protocol;
         const mode = computeMode(protocol);
         document.body.className = "mode-" + mode;
-        if (mode === "hidden") {
-            stopVideo();
-            return;
-        }
+        if (mode === "hidden") return;
         const kind = protocol.kind || "";
         const step = Number(protocol.stage_index) > 0
-            ? `STAGE ${protocol.stage_index} / ${protocol.total_stages || 13}`
+            ? `STAGE ${protocol.stage_index} / ${protocol.total_stages || 23}`
             : "SIGNAL CHECK";
-        $("stageStep").textContent = kind === "completion" ? "SESSION COMPLETE" : step;
-        $("stageChip").textContent = protocol.segment_label || (kind === "completion" ? "COMPLETED" : "");
+        $("stageStep").textContent = step;
+        $("stageChip").textContent = protocol.segment_label || "";
         $("prompt").textContent = protocol.prompt || "";
-        document.body.classList.toggle("has-media", mode === "full" && Boolean(protocol.media));
         document.body.classList.toggle("long-prompt", kind === "setup");
         document.body.classList.toggle("driving-prompt", kind === "driving");
-        document.body.classList.toggle("buffer-prompt", kind === "buffer");
-        document.body.classList.toggle("completed-prompt", kind === "completion");
+        document.body.classList.toggle("buffer-prompt", kind === "buffer" || kind === "inter_stage_buffer");
         let sub = "";
         if (protocol.state === "user_paused") {
             sub = "Paused — press Play to resume. Timer and video are frozen.";
-        } else if (mode === "banner") {
-            sub = kind === "setup"
-                ? "Configure the simulator, then click Start Scenario in the NeuroDrive dashboard or control bar."
-                : "Stage running automatically.";
-        } else if (kind === "buffer") {
-            sub = "Hold still and relax while the EEG signal stabilizes.";
-        } else if (kind === "completion") {
-            sub = "Recording stopped and finalized. Thank you.";
-        } else if (kind === "driving") {
-            sub = "The scenario timer advances automatically.";
+        } else if (protocol.state === "paused") {
+            sub = "Configure the simulator, then click Start Scenario in the dashboard or control bar.";
+        } else if (protocol.state === "running") {
+            sub = kind === "driving" ? "Scenario running automatically." : (kind === "inter_stage_buffer" ? "Short buffer; next stage starts automatically." : "Stage running automatically.");
         }
         $("sub").textContent = sub;
-        setMedia(protocol, mode === "full");
         updateTimer();
     }
 
     function updateTimer() {
         const protocol = state.protocol;
-        if (!protocol || !document.body.className.startsWith("mode-") || document.body.className === "mode-hidden") return;
+        if (!document.body.classList.contains("mode-banner") || !protocol) return;
         const timer = $("timer");
         const fill = $("progress");
         if (protocol.state === "paused") {
@@ -380,17 +218,7 @@
             fill.style.width = duration > 0 ? `${Math.min(100, Math.max(0, (elapsed / duration) * 100))}%` : "0%";
             return;
         }
-        if (protocol.state === "completed") {
-            timer.textContent = "00:00";
-            fill.style.width = "100%";
-            return;
-        }
         const duration = Number(protocol.stage_duration_s || 0);
-        if (protocol.state === "waiting_for_stream") {
-            timer.textContent = clock(protocol.stage_remaining_s || duration || 10);
-            fill.style.width = "0%";
-            return;
-        }
         const elapsed = Number(protocol.stage_elapsed_s || 0) + Math.max(0, (performance.now() - state.syncedAt) / 1000);
         const remaining = duration > 0 ? Math.max(0, duration - elapsed) : Number(protocol.stage_remaining_s || 0);
         timer.textContent = clock(remaining);
@@ -408,8 +236,6 @@
         } catch (error) { /* server restarting */ }
     }
 
-    window.addEventListener("resize", function () { /* CSS handles sizing */ });
-    loadConfig();
     poll();
     setInterval(poll, 250);
     setInterval(updateTimer, 100);

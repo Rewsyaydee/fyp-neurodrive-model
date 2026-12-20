@@ -88,8 +88,9 @@
   /* ---------------------------------------------------------------- */
   function renderHeader() {
     const s = detail.summary;
-    document.title = s.alias + " · Session Review";
-    $("s-alias").textContent = s.alias;
+    const displayName = s.display_name || detail.display_name || s.id || s.alias || SESSION_ID;
+    document.title = displayName + " · Session Review";
+    $("s-alias").textContent = displayName;
     $("s-status").innerHTML = ND.statusPill(s.status, s.status_label);
     $("s-meta").textContent = ND.fmtDate(s.started_at) + " · " + ND.fmtDuration(s.duration_s) + " · " + (s.condition_order ? s.condition_order.replace("_", " → ") : "condition order not set");
   }
@@ -825,7 +826,7 @@
     <div class="card side-panel" data-side-panel="labels" id="labels-card">
       <h2>Session labels</h2>
       <div class="form-grid">
-        <label class="field"><span>Participant alias (export uses this)</span><input type="text" id="meta-alias" maxlength="24"></label>
+        <label class="field"><span>Export alias (pseudonymous; used in exports)</span><input type="text" id="meta-alias" maxlength="24"></label>
         <label class="field"><span>Condition order</span>
           <select id="meta-condition-order">
             <option value="">— not set —</option>

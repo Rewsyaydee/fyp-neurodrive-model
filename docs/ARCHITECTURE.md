@@ -164,9 +164,10 @@ editor, and questionnaire forms (STAI-6, SAM, NASA-TLX, SSQ-style). Each
 segment carries a protocol condition (CALM/STRESS/...), scenario tags and a
 self-report feeling; the EEG anxiety estimate remains an outcome. Sessions are
 Ready only after the pre-registered quality, duration and questionnaire checks.
-Aliases (`P01`, ...) are stored in `data/labels/aliases.json`; exports contain
-aliases only. `neurodrive/session_catalog.py` builds the manifest, auto-segments
-and flags. Details: `REVIEW_DASHBOARD.md`.
+The review UI shows the actual saved session names. Pseudonymous aliases
+(`P01`, ...) are stored in `data/labels/aliases.json` and exports contain
+aliases only. `neurodrive/session_catalog.py` builds the manifest,
+auto-segments and flags. Details: `REVIEW_DASHBOARD.md`.
 
 ## 9) Study Dataset and Pre-registered Model
 

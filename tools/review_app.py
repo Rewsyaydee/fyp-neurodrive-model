@@ -143,6 +143,7 @@ def _compare_rows(manifest: Dict[str, Any]) -> List[Dict[str, Any]]:
         scores = score_session(labels.get("questionnaires") or {})
         segments = labels.get("segments") or []
         row: Dict[str, Any] = {
+            "display_name": summary.get("display_name") or summary.get("id") or summary["alias"],
             "alias": summary["alias"],
             "started_at": summary.get("started_at"),
             "duration_s": summary.get("duration_s"),
