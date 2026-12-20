@@ -14,6 +14,12 @@
 
 **Final Year Project · IIUM Computer Science (Data Science)**
 
+**Authors**
+RUSYAIDI BIN MOHD HUSNI · 2310491  
+MUHAMAD IMRAN HUSAINI BIN MUNSHI · 2314889
+
+**Supervisor:** DR DINI OKTARINA DWI HANDAYANI
+
 </div>
 
 > **FYP2 start here:** [`FYP2_START_HERE.md`](FYP2_START_HERE.md) · [`study/`](study/README.md) study pack · [`docs/paper/`](docs/paper/README.md) IEEE draft.
