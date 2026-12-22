@@ -47,12 +47,14 @@ It can run with a real headset (Muse S Athena via OpenMuse, or Muse 2 via musels
 
 ### ✨ What’s new in this build
 
-- ⏱️ **Ten 5-second inter-stage buffers** — one after every timed data-collection stage. Buffers are silent, have their own timer, CSV label (`INTER_STAGE_BUFFER`), stage index, and transition markers.
+- ⏱️ **Ten 10-second spoken inter-stage buffers** — one after every timed data-collection stage. Each buffer speaks “Ten-second buffer. Please remain still.” and has its own timer, CSV label (`INTER_STAGE_BUFFER`), stage index, and transition markers.
+- 🗣️ **Natural neural TTS cues** — pre-generated 48 kHz stereo WAV cues (`static/protocol/tts/`) are played by the server-side audio player, with Windows SAPI as the fallback if a cue is missing or unplayable.
 - 🎧 **Original stereo stage audio** — played by one server-side player (`neurodrive/audio.py`) while videos remain visually muted to prevent double/blocked audio.
+- ⚡ **Smoother protocol flow** — local vendored Socket.IO client with HTTP polling fallback, reused/preloaded stage videos, throttled EEG/trend drawing, and locally interpolated timers reduce lag across the dashboard, HUD, and overlays.
 - 👁️ **60-second eye baselines** — all four eye-closed/open blocks are 60 s; every other original duration is unchanged.
 - 🪟 **Compact in-game HUD** — top-center prompt banner, mini HUD, and a clickable bottom control bar with Pause/Play, Next Stage, Start Scenario, Hide HUD, and Exit.
 - 🏷️ **Actual session names in Review** — Library, Session Review, and Compare show saved names such as `mainmin`, while exports keep pseudonymous aliases (`P01`, `P02`, ...).
-- ✅ **100 passing tests** — protocol timing/buffers, audio, CSV alignment, review catalog, HUD tools, and study model tests.
+- ✅ **107 passing tests** — protocol timing/buffers, audio/TTS cues, CSV alignment, review catalog, HUD tools, and study model tests.
 
 ---
 
@@ -63,7 +65,7 @@ It can run with a real headset (Muse S Athena via OpenMuse, or Muse 2 via musels
 | 🎥 **Record a participant** | Double-click **`START_NEURODRIVE.bat`** | One-click Windows launcher; choose Muse S Athena (OpenMuse) or Muse 2 |
 | 📚 **Review saved sessions** | Double-click **`START_REVIEW.bat`** | Runs at `http://127.0.0.1:8000`; no headset or game needed |
 | 🧪 **Try without hardware** | `START_NEURODRIVE.bat` → option `3` | Simulation uses the legacy dashboard/API on port `5001` |
-| ✅ **Run the tests** | `.venv\Scripts\python.exe -m unittest discover -s tests` | Current suite: **100 tests** |
+| ✅ **Run the tests** | `.venv\Scripts\python.exe -m unittest discover -s tests` | Current suite: **107 tests** |
 
 ### 🚀 One-click Windows launcher
 
@@ -118,6 +120,15 @@ pip install -r requirements-overlay.txt
 ```
 
 The review dashboard and study model use packages already in `requirements.txt` (Flask, pandas, numpy, scipy, scikit-learn, matplotlib). Plotly is vendored in `review_assets/plotly.min.js`, so Review works offline.
+
+Protocol TTS cues are pre-generated and committed under `static/protocol/tts/`, so no extra runtime package is needed. To regenerate cues with another neural voice, optionally install `edge-tts`:
+
+```bash
+pip install edge-tts
+python tools/generate_tts_assets.py --voice en-GB-SoniaNeural
+```
+
+The Socket.IO browser client is vendored at `static/vendor/socket.io.min.js`; dashboards and overlays do not need a CDN.
 
 > **Muse tip:** keep the headset on and nearby, and **not paired in Windows Bluetooth settings**. Run only one backend at a time (`muselsl` or `OpenMuse`).
 >
@@ -197,7 +208,7 @@ A NeuroDrive session is a guided ride, not a blank recorder.
 1. **Name + connect** — enter the session name, turn on the headset, and wait for `Muse stream detected`. Recording starts automatically when the EEG stream connects.
 2. **Guided protocol** — the dashboard switches to the dark in-tab **Protocol view** with a huge prompt, stage timer/progress bar, emotion media, setup button, and live 4-channel EEG graph.
 3. **Manual simulator gates** — when prompted, configure the scenario in City Car Driving 2.0 and click **Start Scenario 1** or **Start Scenario 2** in the dashboard or HUD control bar.
-4. **Auto-save** — after `EYE_OPEN_POST` and its final 5-second buffer, `COMPLETED` writes `SESSION_END`, flushes/closes files, and shows **THANK YOU** with Download ZIP and Open Session Review buttons.
+4. **Auto-save** — after `EYE_OPEN_POST` and its final 10-second buffer, `COMPLETED` writes `SESSION_END`, flushes/closes files, and shows **THANK YOU** with Download ZIP and Open Session Review buttons.
 5. **Review** — open Review, check the timeline, label CALM/STRESS and other segments, complete questionnaires, then export/train.
 
 ### 🎬 Session timeline
@@ -210,40 +221,40 @@ CONNECTED_BUFFER (10 s)  ← restarts cleanly if the EEG stream drops early
   │
   ▼
 Phase A · eyes + emotion slides
-  EYE_CLOSED_PRE (60 s) → buffer (5 s)
-  → EYE_OPEN_PRE (60 s) → buffer (5 s)
-  → HAPPY (60 s)        → buffer (5 s)
-  → CALM (60 s)         → buffer (5 s)
-  → SAD (60 s)          → buffer (5 s)
-  → FEAR (60 s)         → buffer (5 s)
+  EYE_CLOSED_PRE (60 s) → buffer (10 s)
+  → EYE_OPEN_PRE (60 s) → buffer (10 s)
+  → HAPPY (60 s)        → buffer (10 s)
+  → CALM (60 s)         → buffer (10 s)
+  → SAD (60 s)          → buffer (10 s)
+  → FEAR (60 s)         → buffer (10 s)
   │
   ▼
 ⏸ SIMULATOR_SETUP_1   ← manual: configure high traffic + heavy rain, click Start Scenario 1
   │
   ▼
-DRIVING_HIGH_TRAFFIC_RAIN (360 s) → buffer (5 s)
+DRIVING_HIGH_TRAFFIC_RAIN (360 s) → buffer (10 s)
   │
   ▼
 ⏸ SIMULATOR_SETUP_2   ← manual: configure low traffic + clear, click Start Scenario 2
   │
   ▼
-DRIVING_LOW_TRAFFIC_CLEAR (360 s) → buffer (5 s)
+DRIVING_LOW_TRAFFIC_CLEAR (360 s) → buffer (10 s)
   │
   ▼
-  EYE_CLOSED_POST (60 s) → buffer (5 s)
-  → EYE_OPEN_POST (60 s) → buffer (5 s)
+  EYE_CLOSED_POST (60 s) → buffer (10 s)
+  → EYE_OPEN_POST (60 s) → buffer (10 s)
   │
   ▼
 COMPLETED · auto-save ✅
 ```
 
-**The buffer rule:** every timed data-collection stage ends with a silent 5-second `INTER_STAGE_BUFFER` (`kind: inter_stage_buffer`, prompt `BUFFER`). Buffers have no video, audio, or TTS; they have their own countdown, CSV label, stage index, and markers. There is no extra buffer after `CONNECTED_BUFFER` or immediately after clicking **Start Scenario 1/2**.
+**The buffer rule:** every timed data-collection stage ends with a spoken 10-second `INTER_STAGE_BUFFER` (`kind: inter_stage_buffer`, prompt `BUFFER`). Each buffer announces “Ten-second buffer. Please remain still.”, has no video, and has its own countdown, CSV label, stage index, and markers. There is no extra buffer after `CONNECTED_BUFFER` or immediately after clicking **Start Scenario 1/2**.
 
 - **Exact timers:** transitions use scheduled deadlines, so late scheduler ticks do not accumulate drift.
 - **CSV labels stay aligned:** every raw EEG row is labelled from the sample’s own LSL timestamp against stage history; buffer rows never bleed into adjacent stages.
 - **Driving study markers:** `DRIVING_HIGH_TRAFFIC_RAIN` emits `STRESS_START/END`; `DRIVING_LOW_TRAFFIC_CLEAR` emits `CALM_START/END`. The driving END marker fires before the following buffer, so buffers never enter driving segments. The emotion `CALM` stage never emits a study `CALM` marker.
 - **Original audio:** stereo audio for `HAPPY/CALM/SAD/FEAR` plays through one server-side pygame mixer; videos stay visually muted to avoid double audio or browser autoplay blocks. Audio pauses/resumes with Pause/Play and stops immediately on stage end, Next Stage, Exit, completion, or session stop.
-- **TTS:** stage announcements use Windows SAPI (`System.Speech` via PowerShell, no extra pip package). Only original stages announce; buffers are silent.
+- **TTS:** stage announcements, including every 10-second buffer, play pre-generated neural WAV cues (`Edge TTS`, default `en-US-AriaNeural`) through the server-side cue channel. If a cue file is missing or unplayable, announcements fall back to Windows SAPI (`System.Speech` via PowerShell, no extra pip package). Cues stop on stage changes, Pause, and Exit; the completion cue is allowed to finish. Configure under `tts` (`enabled`, `rate`, `volume`, `voice`) or mute with `NEURODRIVE_TTS=0`. Regenerate cues with `tools/generate_tts_assets.py`.
 
 <details>
 <summary><b>📋 Full protocol table (24 configured states including COMPLETED)</b></summary>
@@ -252,27 +263,27 @@ COMPLETED · auto-save ✅
 |---:|---|---|---:|---|
 | 0 | `CONNECTED_BUFFER` | `CONNECTED_BUFFER` | 10 s | Auto |
 | 1 | `EYE_CLOSED_PRE` | `EYE_CLOSED_PRE` | 60 s | Auto |
-| 2 | `BUFFER_AFTER_EYE_CLOSED_PRE` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 2 | `BUFFER_AFTER_EYE_CLOSED_PRE` | `INTER_STAGE_BUFFER` | 10 s | Auto |
 | 3 | `EYE_OPEN_PRE` | `EYE_OPEN_PRE` | 60 s | Auto |
-| 4 | `BUFFER_AFTER_EYE_OPEN_PRE` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 4 | `BUFFER_AFTER_EYE_OPEN_PRE` | `INTER_STAGE_BUFFER` | 10 s | Auto |
 | 5 | `HAPPY` | `HAPPY` | 60 s | Auto + video |
-| 6 | `BUFFER_AFTER_HAPPY` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 6 | `BUFFER_AFTER_HAPPY` | `INTER_STAGE_BUFFER` | 10 s | Auto |
 | 7 | `CALM` | `CALM` | 60 s | Auto + video |
-| 8 | `BUFFER_AFTER_CALM` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 8 | `BUFFER_AFTER_CALM` | `INTER_STAGE_BUFFER` | 10 s | Auto |
 | 9 | `SAD` | `SAD` | 60 s | Auto + video |
-| 10 | `BUFFER_AFTER_SAD` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 10 | `BUFFER_AFTER_SAD` | `INTER_STAGE_BUFFER` | 10 s | Auto |
 | 11 | `FEAR` | `FEAR` | 60 s | Auto + video |
-| 12 | `BUFFER_AFTER_FEAR` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 12 | `BUFFER_AFTER_FEAR` | `INTER_STAGE_BUFFER` | 10 s | Auto |
 | 13 | `SIMULATOR_SETUP_1` | `SIMULATOR_SETUP_PAUSE` | Paused | **Start Scenario 1** button |
 | 14 | `DRIVING_HIGH_TRAFFIC_RAIN` | `DRIVING_HIGH_TRAFFIC_RAIN` | 360 s | Auto |
-| 15 | `BUFFER_AFTER_DRIVING_HIGH_TRAFFIC_RAIN` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 15 | `BUFFER_AFTER_DRIVING_HIGH_TRAFFIC_RAIN` | `INTER_STAGE_BUFFER` | 10 s | Auto |
 | 16 | `SIMULATOR_SETUP_2` | `SIMULATOR_SETUP_PAUSE` | Paused | **Start Scenario 2** button |
 | 17 | `DRIVING_LOW_TRAFFIC_CLEAR` | `DRIVING_LOW_TRAFFIC_CLEAR` | 360 s | Auto |
-| 18 | `BUFFER_AFTER_DRIVING_LOW_TRAFFIC_CLEAR` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 18 | `BUFFER_AFTER_DRIVING_LOW_TRAFFIC_CLEAR` | `INTER_STAGE_BUFFER` | 10 s | Auto |
 | 19 | `EYE_CLOSED_POST` | `EYE_CLOSED_POST` | 60 s | Auto |
-| 20 | `BUFFER_AFTER_EYE_CLOSED_POST` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 20 | `BUFFER_AFTER_EYE_CLOSED_POST` | `INTER_STAGE_BUFFER` | 10 s | Auto |
 | 21 | `EYE_OPEN_POST` | `EYE_OPEN_POST` | 60 s | Auto |
-| 22 | `BUFFER_AFTER_EYE_OPEN_POST` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 22 | `BUFFER_AFTER_EYE_OPEN_POST` | `INTER_STAGE_BUFFER` | 10 s | Auto |
 | 23 | `COMPLETED` | — (recording stopped) | — | Auto-finalize |
 
 The former Numerical Stroop stage is not part of this protocol. Every value is editable in `config/protocol.json`; see [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
@@ -284,7 +295,7 @@ The former Numerical Stroop stage is not part of this protocol. Every value is e
 The dashboard protocol top bar and the floating HUD control bar provide **Pause/Play**, **Next Stage**, **Start Scenario** (when paused at a setup gate), **Hide HUD**, and **Exit**.
 
 - **Pause / Play** — freezes/resumes the timer, video, and original stage audio from the exact remaining time. During a user pause, CSV rows keep the current stage label/index and `PROTOCOL_<STAGE>_PAUSE/RESUME` markers record the interval.
-- **Next Stage** — ends the current stage at the click timestamp and starts the next stage with its full timer (including entering the next 5-second buffer).
+- **Next Stage** — ends the current stage at the click timestamp and starts the next stage with its full timer (including entering the next 10-second buffer).
 - **Exit** — confirms, writes an `exit` end transition and `PROTOCOL_EXIT`, saves/finalizes the session, hides the overlay, and returns to the normal dashboard.
 - **Hide HUD / dismissal** — **Hide HUD** or `Esc` on the focused control bar hides overlay windows without stopping recording; `Ctrl+Alt+3` toggles hidden/restore; overlay windows auto-dismiss on protocol exit/completion.
 - **City Car Driving 2.0** is launched manually by you and is **never closed** by NeuroDrive. Run it in **Borderless Windowed** mode. The HUD is a separate transparent click-through window and never modifies game files.
@@ -469,8 +480,11 @@ data/
 artifacts/models/study_v1/       # metrics.json, predictions, figures, model, run manifest
 static/protocol/
 ├─ images/                       # emotion slide JPGs
-├─ videos/                       # 60 s WebM videos (visually muted)
-└─ audio/                        # original stereo OGG audio for server-side player
+├─ videos/                       # 60 s WebM videos (visually muted, audio track stripped)
+├─ audio/                        # original stereo OGG audio for server-side player
+└─ tts/                          # pre-generated neural TTS cue WAV files
+static/vendor/
+└─ socket.io.min.js              # vendored Socket.IO browser client (no CDN needed)
 
 config/                          # protocol.json, hud.json, game_events.json, labels.json, study_model.json
 ```
@@ -482,7 +496,8 @@ config/                          # protocol.json, hud.json, game_events.json, la
 - Raw and feature files flush every second, so a forced close loses at most ~1 second of data.
 - Legacy `data/sessions.db` and `data/neurodrive_session_*.csv` are demo/test data and are excluded from the library, export, and training.
 - Legacy files and old models live under `archive/`; active code is `app.py`, `templates/`, `tools/`, `neurodrive/`, `utils/`, `analysis/`, `review_assets/`, and `config/`.
-- Emotion assets (`static/protocol/images|videos|audio`) are regenerated from `TarkeezNeuroslide.pptx` with `.venv\Scripts\python.exe tools\extract_protocol_assets.py` (requires ffmpeg).
+- Emotion assets (`static/protocol/images|videos|audio`) are regenerated from `TarkeezNeuroslide.pptx` with `.venv\Scripts\python.exe tools\extract_protocol_assets.py` (requires ffmpeg; video audio tracks are stripped because the server-side player handles sound).
+- Neural TTS cues (`static/protocol/tts/*.wav`) are regenerated with `.venv\Scripts\python.exe tools\generate_tts_assets.py` (requires the optional `edge-tts` package; pre-generated cues are already included).
 
 ---
 
@@ -517,7 +532,7 @@ config/                          # protocol.json, hud.json, game_events.json, la
 | Document | What’s inside |
 |---|---|
 | [`FYP2_START_HERE.md`](FYP2_START_HERE.md) | FYP2 rescue pack index and paper/study links |
-| [`docs/PROTOCOL.md`](docs/PROTOCOL.md) | Full protocol stages, 5 s buffers, CSV labels, markers, controls, audio/TTS |
+| [`docs/PROTOCOL.md`](docs/PROTOCOL.md) | Full protocol stages, 10 s spoken buffers, CSV labels, markers, controls, audio/TTS |
 | [`docs/REVIEW_DASHBOARD.md`](docs/REVIEW_DASHBOARD.md) | Review pages, labels, questionnaires, Ready rules, names/aliases, privacy |
 | [`docs/STUDY_MODEL.md`](docs/STUDY_MODEL.md) | Study dataset schema, pre-registered LOSO model, analyses, outputs |
 | [`docs/HUD_OVERLAY.md`](docs/HUD_OVERLAY.md) | City Car Driving 2.0 HUD setup, controls, hotkeys, troubleshooting |

@@ -2,9 +2,9 @@
 
 The live dashboard runs a hands-free 23-stage protocol (24 configured states
 including `COMPLETED`) after the Muse S Athena stream connects. It includes ten
-5-second inter-stage buffers, one after every timed data-collection stage.
-Timers, prompts, media, TTS announcements and study markers all come from one
-central config file: `config/protocol.json`.
+10-second spoken inter-stage buffers, one after every timed data-collection
+stage. Timers, prompts, media, TTS announcements and study markers all come
+from one central config file: `config/protocol.json`.
 
 ## Automatic start flow
 
@@ -16,8 +16,8 @@ central config file: `config/protocol.json`.
    If the stream drops before the 10 s finishes, the buffer restarts on
    reconnection.
 4. After the buffer, Stage 1 starts automatically. Every timed stage is followed
-   by a 5-second buffer before the next stage begins; no clicks are needed until
-   the two simulator setup pauses.
+   by a 10-second spoken buffer before the next stage begins; no clicks are
+   needed until the two simulator setup pauses.
 
 ## Stage sequence and default durations
 
@@ -27,27 +27,27 @@ All values are editable in `config/protocol.json`.
 |---:|---|---|---:|---|
 | 0 | `CONNECTED_BUFFER` | `CONNECTED_BUFFER` | 10 s | Auto |
 | 1 | `EYE_CLOSED_PRE` | `EYE_CLOSED_PRE` | 60 s | Auto |
-| 2 | `BUFFER_AFTER_EYE_CLOSED_PRE` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 2 | `BUFFER_AFTER_EYE_CLOSED_PRE` | `INTER_STAGE_BUFFER` | 10 s | Auto |
 | 3 | `EYE_OPEN_PRE` | `EYE_OPEN_PRE` | 60 s | Auto |
-| 4 | `BUFFER_AFTER_EYE_OPEN_PRE` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 4 | `BUFFER_AFTER_EYE_OPEN_PRE` | `INTER_STAGE_BUFFER` | 10 s | Auto |
 | 5 | `HAPPY` | `HAPPY` | 60 s | Auto + video |
-| 6 | `BUFFER_AFTER_HAPPY` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 6 | `BUFFER_AFTER_HAPPY` | `INTER_STAGE_BUFFER` | 10 s | Auto |
 | 7 | `CALM` | `CALM` | 60 s | Auto + video |
-| 8 | `BUFFER_AFTER_CALM` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 8 | `BUFFER_AFTER_CALM` | `INTER_STAGE_BUFFER` | 10 s | Auto |
 | 9 | `SAD` | `SAD` | 60 s | Auto + video |
-| 10 | `BUFFER_AFTER_SAD` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 10 | `BUFFER_AFTER_SAD` | `INTER_STAGE_BUFFER` | 10 s | Auto |
 | 11 | `FEAR` | `FEAR` | 60 s | Auto + video |
-| 12 | `BUFFER_AFTER_FEAR` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 12 | `BUFFER_AFTER_FEAR` | `INTER_STAGE_BUFFER` | 10 s | Auto |
 | 13 | `SIMULATOR_SETUP_1` | `SIMULATOR_SETUP_PAUSE` | Paused | **Start Scenario 1** button |
 | 14 | `DRIVING_HIGH_TRAFFIC_RAIN` | `DRIVING_HIGH_TRAFFIC_RAIN` | 360 s | Auto |
-| 15 | `BUFFER_AFTER_DRIVING_HIGH_TRAFFIC_RAIN` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 15 | `BUFFER_AFTER_DRIVING_HIGH_TRAFFIC_RAIN` | `INTER_STAGE_BUFFER` | 10 s | Auto |
 | 16 | `SIMULATOR_SETUP_2` | `SIMULATOR_SETUP_PAUSE` | Paused | **Start Scenario 2** button |
 | 17 | `DRIVING_LOW_TRAFFIC_CLEAR` | `DRIVING_LOW_TRAFFIC_CLEAR` | 360 s | Auto |
-| 18 | `BUFFER_AFTER_DRIVING_LOW_TRAFFIC_CLEAR` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 18 | `BUFFER_AFTER_DRIVING_LOW_TRAFFIC_CLEAR` | `INTER_STAGE_BUFFER` | 10 s | Auto |
 | 19 | `EYE_CLOSED_POST` | `EYE_CLOSED_POST` | 60 s | Auto |
-| 20 | `BUFFER_AFTER_EYE_CLOSED_POST` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 20 | `BUFFER_AFTER_EYE_CLOSED_POST` | `INTER_STAGE_BUFFER` | 10 s | Auto |
 | 21 | `EYE_OPEN_POST` | `EYE_OPEN_POST` | 60 s | Auto |
-| 22 | `BUFFER_AFTER_EYE_OPEN_POST` | `INTER_STAGE_BUFFER` | 5 s | Auto |
+| 22 | `BUFFER_AFTER_EYE_OPEN_POST` | `INTER_STAGE_BUFFER` | 10 s | Auto |
 | 23 | `COMPLETED` | — (recording stopped) | — | Auto-finalize |
 
 The former Numerical Stroop stage is not part of this protocol.
@@ -55,9 +55,10 @@ The former Numerical Stroop stage is not part of this protocol.
 - Every timed data-collection stage (`EYE_CLOSED_PRE`, `EYE_OPEN_PRE`, `HAPPY`,
   `CALM`, `SAD`, `FEAR`, `DRIVING_HIGH_TRAFFIC_RAIN`,
   `DRIVING_LOW_TRAFFIC_CLEAR`, `EYE_CLOSED_POST`, `EYE_OPEN_POST`) is followed
-  by its own 5-second buffer stage (`kind: "inter_stage_buffer"`, prompt
-  `BUFFER`, CSV label `INTER_STAGE_BUFFER`). Buffers have no media, audio or TTS
-  announcement and can be paused, skipped or exited like any timed stage.
+  by its own 10-second buffer stage (`kind: "inter_stage_buffer"`, prompt
+  `BUFFER`, CSV label `INTER_STAGE_BUFFER`). Buffers have no video and play the
+  spoken cue “Ten-second buffer. Please remain still.”; they can be paused,
+  skipped or exited like any timed stage.
 - No extra buffer follows `CONNECTED_BUFFER` or the manual **Start Scenario**
   clicks. Clicking **Start Scenario 1/2** starts the corresponding driving stage
   immediately.
@@ -76,8 +77,9 @@ clickable floating **protocol control bar** owned by the HUD overlay (visible
 above the compact overlay banner and the game during driving):
 
 - **Pause / Play** — freezes the running stage timer, video, and original stage
-  audio; resuming continues from the exact frozen remaining time. During a user
-  pause CSV rows keep the current stage `segment_label` / `stage_index`, and
+  audio; resuming continues from the exact frozen remaining time. A spoken cue
+  that is playing is cancelled on pause and is not replayed on resume. During a
+  user pause CSV rows keep the current stage `segment_label` / `stage_index`, and
   `PROTOCOL_<STAGE>_PAUSE` / `PROTOCOL_<STAGE>_RESUME` markers record the exact
   pause interval. Pause/Play is disabled during manual simulator setup gates
   and after completion.
@@ -147,7 +149,7 @@ transition timestamps on every stage change and pause:
   for emotion stages, setup button, and live 4-channel EEG graph (AF7, AF8,
   TP9, TP10; 10-second window). The desktop is never darkened and browser/window
   switching remains available. Inter-stage buffers show a `BUFFER` prompt with
-  the 5-second countdown and an `INTER-STAGE BUFFER` label.
+  the 10-second countdown and an `INTER-STAGE BUFFER` label.
 - The PySide overlay (`tools/hud_overlay.py`) keeps the compact in-game HUD and
   a click-through **stage banner** (`/stage-overlay`):
   - The banner is a compact top-center prompt + timer box only (no full-screen
@@ -157,28 +159,38 @@ transition timestamps on every stage change and pause:
     paused, Hide HUD, and Exit.
   - `Ctrl+Alt+3` toggles the HUD hidden/restore; `Esc` while the control bar is
     focused hides the HUD; overlay windows auto-dismiss on exit/completion.
+  - The dashboard, HUD, and stage banner load the vendored Socket.IO client
+    (`/static/vendor/socket.io.min.js`) and fall back to HTTP polling when
+    Socket.IO is unavailable; timers interpolate locally between updates.
 - **Text-to-speech** announcements are spoken server-side once per stage
-  transition (Windows SAPI `System.Speech` through PowerShell, no new pip
-  dependency). Speech settings are in `config/protocol.json` under `tts`
-  (`enabled`, `rate`, `volume`, `voice`); set `NEURODRIVE_TTS=0` or
-  `"tts": {"enabled": false}` to mute. Inter-stage buffers are silent (their
-  `tts` value is empty), so only the original stages announce.
+  transition. Cues are pre-generated neural WAV files (Edge TTS, default voice
+  `en-US-AriaNeural`) stored in `static/protocol/tts/` and mapped per stage by
+  the optional `tts_audio` field in `config/protocol.json`. A dedicated
+  preloaded cue channel in `StageAudioPlayer` plays them; if a cue file is
+  missing or cannot be played, announcements fall back to Windows SAPI
+  (`System.Speech` through PowerShell, no new pip dependency). Speech settings
+  are under `tts` (`enabled`, `rate`, `volume`, `voice`); set `NEURODRIVE_TTS=0`
+  or `"tts": {"enabled": false}` to mute. Every inter-stage buffer announces
+  “Ten-second buffer. Please remain still.” (shared `buffer.wav` cue). Cues are
+  stopped on stage changes, Pause, and Exit; the completion cue is allowed to
+  finish after the session finalizes. Regenerate cues with
+  `tools/generate_tts_assets.py`.
 - **Original stage audio** is played by a single server-side player
   (`neurodrive/audio.py`, pygame mixer) only during the four emotion stages.
   The dashboard and overlay video elements remain visually muted
-  (`video_muted: true`) so audio is never blocked by browser autoplay rules or
-  doubled between surfaces. Audio pauses/resumes with Pause/Play and stops
-  immediately on stage end, Next Stage, Exit, completion, or session stop, so
-  one stage's sound never bleeds into another or into the following buffer.
-  Configure under `audio` (`enabled`, `volume`) in `config/protocol.json`;
-  `NEURODRIVE_AUDIO=0` mutes.
+  (`video_muted: true`) and the WebM files have their audio tracks stripped, so
+  audio is never blocked by browser autoplay rules or doubled between surfaces.
+  Audio pauses/resumes with Pause/Play and stops immediately on stage end, Next
+  Stage, Exit, completion, or session stop, so one stage's sound never bleeds
+  into another or into the following buffer. Configure under `audio` (`enabled`,
+  `volume`) in `config/protocol.json`; `NEURODRIVE_AUDIO=0` mutes.
 
-## Assets from `TarkeezNeuroslide.pptx`
+## Assets from `TarkeezNeuroslide.pptx` and TTS cues
 
 The four emotion slides embed both a static JPEG and a 60-second MP4 with stereo
-audio. They are extracted to compact 720p VP9/Opus WebM videos (stereo audio
-preserved) plus OGG Vorbis stereo audio files for the single server-side stage
-player:
+audio. They are extracted to compact 720p VP9 WebM videos with the audio track
+stripped (the browser and overlay only render them visually) plus OGG Vorbis
+stereo audio files for the single server-side stage player:
 
 ```text
 static/protocol/images/{happy,calm,sad,fear}.jpg
@@ -191,6 +203,21 @@ Regenerate them with ffmpeg installed:
 ```powershell
 .venv\Scripts\python.exe tools\extract_protocol_assets.py
 ```
+
+The pre-generated neural TTS cues live in `static/protocol/tts/` as 48 kHz
+stereo 16-bit WAV files (`buffer.wav` is shared by all ten inter-stage
+buffers). To regenerate them with another voice, install the optional
+`edge-tts` package and run:
+
+```powershell
+.venv\Scripts\python.exe tools\generate_tts_assets.py
+.venv\Scripts\python.exe tools\generate_tts_assets.py --voice en-GB-SoniaNeural
+.venv\Scripts\python.exe tools\generate_tts_assets.py --list
+```
+
+The generator reads cue text and filenames from `config/protocol.json`. It
+converts Edge TTS MP3 output with ffmpeg when available on `PATH`, otherwise
+with the already-installed pygame mixer.
 
 ## API additions
 

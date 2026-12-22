@@ -132,12 +132,13 @@ game stays open.
 
 The live dashboard opens automatically once the Muse stream connects and starts
 the semi-autonomous protocol (10 s `CONNECTED_BUFFER`, 60 s eye baselines,
-auto-advancing emotion videos with original audio, a 5 s `INTER_STAGE_BUFFER`
-after every timed stage, manual **Start Scenario 1/2** gates, then automatic
-`THANK YOU` save). The dark view stays inside the browser tab; the in-game HUD
-remains a compact overlay with Hide HUD/Esc dismissal. Every raw EEG row carries
-`segment_label` and `stage_index`; all timings/prompts are in
-`config/protocol.json`. See [`../PROTOCOL.md`](../PROTOCOL.md).
+auto-advancing emotion videos with original audio, a spoken 10 s
+`INTER_STAGE_BUFFER` after every timed stage, manual **Start Scenario 1/2**
+gates, then automatic `THANK YOU` save). The dark view stays inside the browser
+tab; the in-game HUD remains a compact overlay with Hide HUD/Esc dismissal.
+Every raw EEG row carries `segment_label` and `stage_index`; all
+timings/prompts are in `config/protocol.json`. See
+[`../PROTOCOL.md`](../PROTOCOL.md).
 
 Click **Details** in the top bar (or **Simple view** to return) to show the full
 detailed panels and tables; the choice is remembered in the browser.

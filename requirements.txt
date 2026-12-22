@@ -36,3 +36,7 @@ pandas==2.2.2
 # Data Visualization & Reporting
 matplotlib==3.9.2
 reportlab==4.2.2
+
+# OPTIONAL MEDIA TOOLING (not needed at runtime; assets are pre-generated):
+# Regenerate neural TTS cues:  pip install edge-tts  (tools/generate_tts_assets.py)
+# Re-extract protocol videos:  requires ffmpeg + ffprobe on PATH (tools/extract_protocol_assets.py)

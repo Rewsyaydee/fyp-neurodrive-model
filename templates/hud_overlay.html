@@ -536,7 +536,7 @@
 
 <div id="toast"></div>
 
-<script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+<script src="/static/vendor/socket.io.min.js"></script>
 <script>
 (function () {
     "use strict";
@@ -921,11 +921,18 @@
         }
     }
 
+    let pollTimer = null;
+
     function startPolling() {
-        if (startPolling.started) return;
-        startPolling.started = true;
+        if (pollTimer) return;
         fetchState();
-        window.setInterval(fetchState, 750);
+        pollTimer = window.setInterval(fetchState, 1500);
+    }
+
+    function stopPolling() {
+        if (!pollTimer) return;
+        window.clearInterval(pollTimer);
+        pollTimer = null;
     }
 
     function startSocket() {
@@ -936,6 +943,7 @@
         const socket = window.io({ transports: ["websocket", "polling"] });
         socket.on("connect", function () {
             state.socketConnected = true;
+            stopPolling();
             fetchState();
         });
         socket.on("disconnect", function () {
@@ -968,8 +976,7 @@
     renderMetrics();
     drawSpark();
 
-    window.setInterval(tick, 250);
-    window.setInterval(fetchState, 5000);
+    window.setInterval(tick, 500);
 
     startSocket();
 })();

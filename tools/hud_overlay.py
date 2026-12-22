@@ -690,6 +690,11 @@ def run_overlay(args: argparse.Namespace) -> int:
             self._state: Optional[Dict[str, Any]] = None
             self._exit_armed_until = 0.0
             self._posting = False
+            self._timer_segment = ""
+            self._timer_base_remaining: Optional[float] = None
+            self._timer_base_at = 0.0
+            self._timer_running = False
+            self._last_label_text = ""
             self.setWindowTitle("NeuroDrive Protocol Controls")
             self.setObjectName("protocolControlBar")
             self.setWindowFlags(
@@ -749,6 +754,9 @@ def run_overlay(args: argparse.Namespace) -> int:
             self.gate_btn.hide()
             self.adjustSize()
             self.state_changed.connect(self._apply_state, Qt.QueuedConnection)
+            self._timer = QTimer(self)
+            self._timer.timeout.connect(self._refresh_timer)
+            self._timer.start(500)
             threading.Thread(
                 target=self._poll_loop,
                 name="protocol-controls-poll",
@@ -762,9 +770,21 @@ def run_overlay(args: argparse.Namespace) -> int:
                 return "--:--"
             return f"{value // 60:02d}:{value % 60:02d}"
 
+        def _set_stage_label(self, text: str) -> None:
+            if text != self._last_label_text:
+                self._last_label_text = text
+                self.stage_label.setText(text)
+
+        def _refresh_timer(self) -> None:
+            if not self._timer_running or self._timer_base_remaining is None:
+                return
+            elapsed = max(0.0, time.monotonic() - self._timer_base_at)
+            remaining = max(0.0, self._timer_base_remaining - elapsed)
+            self._set_stage_label(f"{self._timer_segment} · {self._fmt_clock(remaining)}")
+
         def _poll_loop(self) -> None:
             api = str(config.get("api_url", "http://127.0.0.1:5000")).rstrip("/")
-            while not self._stop_event.wait(0.25):
+            while not self._stop_event.wait(1.0):
                 try:
                     status, state = http_json(f"{api}/api/state", timeout=1.0)
                     self.state_changed.emit(state if status == 200 and isinstance(state, dict) else None)
@@ -833,11 +853,13 @@ def run_overlay(args: argparse.Namespace) -> int:
             protocol = state.get("protocol") if isinstance(state, dict) else None
             self._state = protocol if isinstance(protocol, dict) else None
             if not self._state:
+                self._timer_running = False
                 self._apply_visibility()
                 return
             protocol = self._state
             state_name = str(protocol.get("state") or "")
             if state_name in ("completed", "exited", "aborted"):
+                self._timer_running = False
                 # Dismiss the whole overlay cleanly once the protocol is done/exited.
                 try:
                     window.hide_hud()
@@ -846,15 +868,27 @@ def run_overlay(args: argparse.Namespace) -> int:
                 return
             stage_id = str(protocol.get("stage_id") or "")
             segment = str(protocol.get("segment_label") or stage_id or "PROTOCOL")
-            if state_name == "paused":
-                timer_text = "PAUSED"
-            elif state_name == "completed":
-                timer_text = "DONE"
-            elif state_name == "waiting_for_stream":
-                timer_text = "WAIT"
+            self._timer_segment = segment
+            if state_name == "running":
+                try:
+                    base = max(0.0, float(protocol.get("stage_remaining_s")))
+                except Exception:
+                    base = 0.0
+                self._timer_running = True
+                self._timer_base_remaining = base
+                self._timer_base_at = time.monotonic()
+                timer_text = self._fmt_clock(base)
             else:
-                timer_text = self._fmt_clock(protocol.get("stage_remaining_s"))
-            self.stage_label.setText(f"{segment} · {timer_text}")
+                self._timer_running = False
+                if state_name == "paused":
+                    timer_text = "PAUSED"
+                elif state_name == "completed":
+                    timer_text = "DONE"
+                elif state_name == "waiting_for_stream":
+                    timer_text = "WAIT"
+                else:
+                    timer_text = self._fmt_clock(protocol.get("stage_remaining_s"))
+            self._set_stage_label(f"{segment} · {timer_text}")
 
             paused_by_user = state_name == "user_paused" or bool(protocol.get("paused_by_user"))
             self.pause_btn.setText("Play" if paused_by_user else "Pause")

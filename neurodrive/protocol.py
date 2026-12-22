@@ -80,12 +80,13 @@ def _validate_config(config: Dict[str, Any]) -> Dict[str, Any]:
         stage["kind"] = str(raw.get("kind") or "timed").strip().lower()
         stage["duration_s"] = duration
         stage["prompt"] = str(raw.get("prompt") or stage_id)
-        # An explicit empty tts string suppresses speech for that stage (used by
-        # the short inter-stage buffers); omitting the key keeps the prompt.
+        # An explicit empty tts string suppresses speech for that stage; an
+        # optional tts_audio path points at a pre-generated neural cue WAV.
         if "tts" in raw:
             stage["tts"] = str(raw.get("tts") or "").strip()
         else:
             stage["tts"] = str(stage["prompt"])
+        stage["tts_audio"] = str(raw.get("tts_audio") or "").strip()
         normalized.append(stage)
     normalized.sort(key=lambda item: item["stage_index"])
     configured = copy.deepcopy(config)
@@ -471,7 +472,10 @@ class ProtocolStateMachine:
             if event.get("event") == "start":
                 stage = self.stage_by_id.get(event["stage_id"])
                 announce = self._on_announce
-                if announce is not None and stage is not None and str(stage.get("tts") or "").strip():
+                if announce is not None and stage is not None and (
+                    str(stage.get("tts") or "").strip()
+                    or str(stage.get("tts_audio") or "").strip()
+                ):
                     try:
                         announce(stage)
                     except Exception as exc:  # pragma: no cover - defensive
@@ -521,7 +525,9 @@ class ProtocolStateMachine:
                     elapsed = max(0.0, now - self._stage_started_at)
             in_announcement = False
             announcement_remaining = 0.0
-            if state in ("running", "user_paused", "paused") and stage is not None and str(stage.get("tts") or "").strip():
+            if state in ("running", "user_paused", "paused") and stage is not None and (
+                str(stage.get("tts") or "").strip() or str(stage.get("tts_audio") or "").strip()
+            ):
                 announcement_remaining = max(0.0, self.announcement_seconds - elapsed)
                 in_announcement = elapsed < self.announcement_seconds
             active = bool(self._armed) and state in ("waiting_for_stream", "running", "user_paused", "paused", "completed")

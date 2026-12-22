@@ -150,15 +150,28 @@
         <div class="sub" id="sub"></div>
     </div>
 </div>
+<script src="/static/vendor/socket.io.min.js"></script>
 <script>
 (function () {
     "use strict";
     const $ = (id) => document.getElementById(id);
-    const state = { protocol: null, syncedAt: 0, enabled: true };
+    const state = { protocol: null, syncedAt: 0, enabled: true, pollTimer: null };
+    const rendered = { mode: "", step: "", chip: "", prompt: "", sub: "", timer: "", width: "" };
 
     function clock(seconds) {
         const value = Math.max(0, Math.ceil(Number(seconds) || 0));
         return String(Math.floor(value / 60)).padStart(2, "0") + ":" + String(value % 60).padStart(2, "0");
+    }
+
+    function setText(id, value) {
+        const el = $(id);
+        if (el && el.textContent !== value) el.textContent = value;
+    }
+
+    function setClass(el, name, enabled) {
+        if (!el) return;
+        const active = el.classList.contains(name);
+        if (active !== Boolean(enabled)) el.classList.toggle(name, Boolean(enabled));
     }
 
     window.setStageOverlayEnabled = function (enabled) {
@@ -176,53 +189,96 @@
     function render() {
         const protocol = state.protocol;
         const mode = computeMode(protocol);
-        document.body.className = "mode-" + mode;
+        if (rendered.mode !== mode) {
+            rendered.mode = mode;
+            document.body.className = "mode-" + mode;
+            if (mode === "hidden") {
+                rendered.step = rendered.chip = rendered.prompt = rendered.sub = "";
+                rendered.timer = rendered.width = "";
+                return;
+            }
+        }
         if (mode === "hidden") return;
         const kind = protocol.kind || "";
         const step = Number(protocol.stage_index) > 0
             ? `STAGE ${protocol.stage_index} / ${protocol.total_stages || 23}`
             : "SIGNAL CHECK";
-        $("stageStep").textContent = step;
-        $("stageChip").textContent = protocol.segment_label || "";
-        $("prompt").textContent = protocol.prompt || "";
-        document.body.classList.toggle("long-prompt", kind === "setup");
-        document.body.classList.toggle("driving-prompt", kind === "driving");
-        document.body.classList.toggle("buffer-prompt", kind === "buffer" || kind === "inter_stage_buffer");
+        if (rendered.step !== step) {
+            rendered.step = step;
+            setText("stageStep", step);
+        }
+        const chip = protocol.segment_label || "";
+        if (rendered.chip !== chip) {
+            rendered.chip = chip;
+            setText("stageChip", chip);
+        }
+        const prompt = protocol.prompt || "";
+        if (rendered.prompt !== prompt) {
+            rendered.prompt = prompt;
+            setText("prompt", prompt);
+        }
+        setClass(document.body, "long-prompt", kind === "setup");
+        setClass(document.body, "driving-prompt", kind === "driving");
+        setClass(document.body, "buffer-prompt", kind === "buffer" || kind === "inter_stage_buffer");
         let sub = "";
         if (protocol.state === "user_paused") {
             sub = "Paused — press Play to resume. Timer and video are frozen.";
         } else if (protocol.state === "paused") {
             sub = "Configure the simulator, then click Start Scenario in the dashboard or control bar.";
         } else if (protocol.state === "running") {
-            sub = kind === "driving" ? "Scenario running automatically." : (kind === "inter_stage_buffer" ? "Short buffer; next stage starts automatically." : "Stage running automatically.");
+            sub = kind === "driving"
+                ? "Scenario running automatically."
+                : (kind === "inter_stage_buffer"
+                    ? "Ten-second buffer. Please remain still."
+                    : "Stage running automatically.");
         }
-        $("sub").textContent = sub;
+        if (rendered.sub !== sub) {
+            rendered.sub = sub;
+            setText("sub", sub);
+        }
         updateTimer();
     }
 
     function updateTimer() {
         const protocol = state.protocol;
-        if (!document.body.classList.contains("mode-banner") || !protocol) return;
+        if (rendered.mode !== "banner" || !protocol) return;
         const timer = $("timer");
         const fill = $("progress");
+        if (!timer || !fill) return;
+        let timerText = "--:--";
+        let width = "0%";
         if (protocol.state === "paused") {
-            timer.textContent = "PAUSED";
-            fill.style.width = "100%";
-            return;
-        }
-        if (protocol.state === "user_paused") {
+            timerText = "PAUSED";
+            width = "100%";
+        } else if (protocol.state === "user_paused") {
             const duration = Number(protocol.stage_duration_s || 0);
             const elapsed = Number(protocol.stage_elapsed_s || 0);
             const remaining = Number(protocol.stage_remaining_s);
-            timer.textContent = Number.isFinite(remaining) ? clock(remaining) : "--:--";
-            fill.style.width = duration > 0 ? `${Math.min(100, Math.max(0, (elapsed / duration) * 100))}%` : "0%";
-            return;
+            timerText = Number.isFinite(remaining) ? clock(remaining) : "--:--";
+            width = duration > 0 ? `${Math.min(100, Math.max(0, (elapsed / duration) * 100)).toFixed(2)}%` : "0%";
+        } else {
+            const duration = Number(protocol.stage_duration_s || 0);
+            const elapsed = Number(protocol.stage_elapsed_s || 0) + Math.max(0, (performance.now() - state.syncedAt) / 1000);
+            const remaining = duration > 0 ? Math.max(0, duration - elapsed) : Number(protocol.stage_remaining_s || 0);
+            timerText = clock(remaining);
+            width = duration > 0
+                ? `${Math.min(100, Math.max(0, (Math.min(elapsed, duration) / duration) * 100)).toFixed(2)}%`
+                : "0%";
         }
-        const duration = Number(protocol.stage_duration_s || 0);
-        const elapsed = Number(protocol.stage_elapsed_s || 0) + Math.max(0, (performance.now() - state.syncedAt) / 1000);
-        const remaining = duration > 0 ? Math.max(0, duration - elapsed) : Number(protocol.stage_remaining_s || 0);
-        timer.textContent = clock(remaining);
-        fill.style.width = duration > 0 ? `${Math.min(100, Math.max(0, (Math.min(elapsed, duration) / duration) * 100))}%` : "0%";
+        if (rendered.timer !== timerText) {
+            rendered.timer = timerText;
+            timer.textContent = timerText;
+        }
+        if (rendered.width !== width) {
+            rendered.width = width;
+            fill.style.width = width;
+        }
+    }
+
+    function applyProtocol(protocol) {
+        state.protocol = protocol || null;
+        state.syncedAt = performance.now();
+        render();
     }
 
     async function poll() {
@@ -230,15 +286,49 @@
             const res = await fetch("/api/state", { cache: "no-store" });
             if (!res.ok) return;
             const data = await res.json();
-            state.protocol = data.protocol || null;
-            state.syncedAt = performance.now();
-            render();
+            applyProtocol(data.protocol || null);
         } catch (error) { /* server restarting */ }
     }
 
-    poll();
-    setInterval(poll, 250);
-    setInterval(updateTimer, 100);
+    function startPolling() {
+        if (state.pollTimer) return;
+        poll();
+        state.pollTimer = window.setInterval(poll, 1000);
+    }
+
+    function stopPolling() {
+        if (!state.pollTimer) return;
+        window.clearInterval(state.pollTimer);
+        state.pollTimer = null;
+    }
+
+    function startSocket() {
+        if (!window.io) {
+            startPolling();
+            return;
+        }
+        try {
+            const socket = window.io({ transports: ["websocket", "polling"] });
+            socket.on("connect", function () {
+                stopPolling();
+            });
+            socket.on("disconnect", function () {
+                startPolling();
+            });
+            socket.on("connect_error", function () {
+                startPolling();
+            });
+            socket.on("state_update", function (data) {
+                if (data && data.protocol) applyProtocol(data.protocol);
+            });
+            poll();
+        } catch (error) {
+            startPolling();
+        }
+    }
+
+    startSocket();
+    window.setInterval(updateTimer, 200);
 })();
 </script>
 </body>

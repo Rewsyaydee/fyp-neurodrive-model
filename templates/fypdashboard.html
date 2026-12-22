@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400;0,500;0,700;1,500&family=JetBrains+Mono:wght@300;500&display=swap" rel="stylesheet">
-    <script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+    <script src="/static/vendor/socket.io.min.js"></script>
     <style>
         :root {
             --bg: #0a0205;
@@ -1282,7 +1282,6 @@
         <div class="protocol-content">
             <div class="protocol-stage" id="protocolStage">
                 <div class="protocol-media hidden" id="protocolMedia">
-                    <video id="protocolVideo" playsinline preload="auto"></video>
                     <img id="protocolImage" class="hidden" alt="">
                 </div>
                 <div class="protocol-prompt" id="protocolPrompt"></div>
@@ -1365,7 +1364,22 @@
 
     let protocolSyncedAt = 0;
     let currentProtocolMediaKey = "";
+    let protocolActiveVideo = null;
+    let protocolTimerText = "";
+    let protocolTimerWidth = "";
+    let protocolTimerBackground = "";
+    let eegDrawPending = false;
+    let eegLastDrawAt = 0;
+    let chartDrawRaf = 0;
     const protocolPreloadVideos = new Map();
+    const renderCache = {
+        sessionSummary: "",
+        segments: "",
+        events: "",
+        metrics: "",
+        protocol: "",
+    };
+    let chartGridColor = "";
     const protocolEeg = {
         samples: [],
         sampleRate: 256,
@@ -1373,6 +1387,8 @@
         colors: ["#7dd3fc", "#a78bfa", "#44ff9a", "#ffb84d"],
         loading: false,
         lastFetchAt: 0,
+        statsKey: "",
+        stats: [],
     };
 
     // ---------------------------------------------------------------
@@ -1421,6 +1437,8 @@
         const nextSessionId = data.session && data.session.id;
         if (nextSessionId !== previousSessionId) {
             protocolEeg.samples = [];
+            protocolEeg.statsKey = "";
+            protocolEeg.stats = [];
             protocolEeg.lastFetchAt = 0;
             updateEegStatus();
         }
@@ -1470,20 +1488,27 @@
 
         if (active) {
             $("sessionNameTop").textContent = session.display_name || session.id || "--";
-            $("sessionSummary").innerHTML = `
-                <p class="session-name">${escapeHtml(session.display_name || session.id || "Session")}</p>
-                <p class="session-meta">
-                    ${escapeHtml(session.id || "")}${session.participant ? " | " + escapeHtml(session.participant) : ""}<br>
-                    Started <span>${escapeHtml((session.started_at || "").replace("T", " ").slice(0, 19))}</span>
-                </p>`;
-            $("sessionSummary").querySelector(".session-name").textContent = session.display_name || session.id || "Session";
+            const summaryKey = [session.display_name, session.id, session.participant, session.started_at].join("|");
+            if (renderCache.sessionSummary !== summaryKey) {
+                renderCache.sessionSummary = summaryKey;
+                $("sessionSummary").innerHTML = `
+                    <p class="session-name">${escapeHtml(session.display_name || session.id || "Session")}</p>
+                    <p class="session-meta">
+                        ${escapeHtml(session.id || "")}${session.participant ? " | " + escapeHtml(session.participant) : ""}<br>
+                        Started <span>${escapeHtml((session.started_at || "").replace("T", " ").slice(0, 19))}</span>
+                    </p>`;
+            }
         } else {
             $("sessionNameTop").textContent = "--";
-            $("sessionSummary").innerHTML = `
-                <p class="session-name">${session.id ? escapeHtml(session.display_name || session.id) : "No session yet"}</p>
-                <p class="session-meta">${session.id
-                    ? "Session ended. Start a new session for the next recording."
-                    : "Name a session to begin recording. The dashboard waits for the Muse stream and reconnects automatically."}</p>`;
+            const summaryKey = `idle|${session.id || ""}|${session.display_name || ""}`;
+            if (renderCache.sessionSummary !== summaryKey) {
+                renderCache.sessionSummary = summaryKey;
+                $("sessionSummary").innerHTML = `
+                    <p class="session-name">${session.id ? escapeHtml(session.display_name || session.id) : "No session yet"}</p>
+                    <p class="session-meta">${session.id
+                        ? "Session ended. Start a new session for the next recording."
+                        : "Name a session to begin recording. The dashboard waits for the Muse stream and reconnects automatically."}</p>`;
+            }
         }
 
         $("segmentBtn").textContent = state.segment && state.segment.active ? "End Segment" : "Start Segment";
@@ -1545,6 +1570,9 @@
 
     function renderMetrics() {
         const data = state.latest;
+        const metricsKey = data ? JSON.stringify(data) : "none";
+        if (renderCache.metrics === metricsKey) return;
+        renderCache.metrics = metricsKey;
         if (!data) {
             $("anxietyValue").textContent = "--";
             $("anxietyLabel").textContent = "Awaiting data";
@@ -1604,6 +1632,9 @@
     function renderSegments() {
         const list = $("segmentList");
         $("segmentCount").textContent = String(state.segments.length);
+        const segmentsKey = JSON.stringify(state.segments);
+        if (renderCache.segments === segmentsKey) return;
+        renderCache.segments = segmentsKey;
         if (!state.segments.length) {
             list.innerHTML = '<li class="muted">No segments yet. Start one when the simulator run begins.</li>';
             return;
@@ -1630,6 +1661,9 @@
     function renderEventLog() {
         const list = $("eventLog");
         const events = state.recentMarkers.slice(-12).reverse();
+        const eventsKey = JSON.stringify(events);
+        if (renderCache.events === eventsKey) return;
+        renderCache.events = eventsKey;
         if (!events.length) {
             list.innerHTML = '<li class="muted">Waiting for a session.</li>';
             return;
@@ -1702,17 +1736,32 @@
                 const img = new Image();
                 img.src = src;
             });
-            if (media.type === "video" && media.src && !seen.has(media.src)) {
-                seen.add(media.src);
+            if (media.type === "video" && media.src && !protocolPreloadVideos.has(media.src)) {
                 const video = document.createElement("video");
                 video.preload = "auto";
                 video.muted = true;
                 video.playsInline = true;
+                video.dataset.src = media.src;
                 video.src = media.src;
                 video.load();
                 protocolPreloadVideos.set(media.src, video);
             }
         });
+    }
+
+    function getProtocolVideo(src) {
+        let video = protocolPreloadVideos.get(src);
+        if (!video) {
+            video = document.createElement("video");
+            video.preload = "auto";
+            video.muted = true;
+            video.playsInline = true;
+            video.dataset.src = src;
+            video.src = src;
+            video.load();
+            protocolPreloadVideos.set(src, video);
+        }
+        return video;
     }
 
     async function loadProtocolConfig() {
@@ -1727,74 +1776,102 @@
         } catch (error) { /* protocol config is optional for legacy mode */ }
     }
 
+    function detachProtocolVideo() {
+        if (!protocolActiveVideo) return;
+        try { protocolActiveVideo.pause(); } catch (error) { /* ignore */ }
+        if (protocolActiveVideo.parentNode) {
+            protocolActiveVideo.parentNode.removeChild(protocolActiveVideo);
+        }
+        protocolActiveVideo = null;
+    }
+
     function stopProtocolVideo() {
-        const video = $("protocolVideo");
-        if (!video) return;
-        try { video.pause(); } catch (error) { /* ignore */ }
+        detachProtocolVideo();
         currentProtocolMediaKey = "";
+    }
+
+    function protocolElapsedNow(protocol) {
+        const elapsed = Number(protocol.stage_elapsed_s || 0);
+        if (protocol.state !== "running") return Math.max(0, elapsed);
+        return elapsed + Math.max(0, (performance.now() - protocolSyncedAt) / 1000);
+    }
+
+    function syncProtocolVideo(protocol, forceSeek) {
+        const video = protocolActiveVideo;
+        if (!video) return;
+        const stageDuration = Number(protocol.stage_duration_s || 60);
+        const elapsed = protocolElapsedNow(protocol);
+        const maxTime = Math.max(0, Math.min(stageDuration, Number.isFinite(video.duration) ? video.duration : stageDuration) - 0.25);
+        const target = Math.max(0, Math.min(elapsed, maxTime));
+        if (protocol.state === "user_paused") {
+            if (!video.paused) {
+                try { video.pause(); } catch (error) { /* ignore */ }
+            }
+            if (forceSeek || Math.abs((Number(video.currentTime) || 0) - target) > 0.35) {
+                try { video.currentTime = target; } catch (error) { /* ignore */ }
+            }
+            return;
+        }
+        if (protocol.state !== "running") {
+            if (!video.paused) {
+                try { video.pause(); } catch (error) { /* ignore */ }
+            }
+            return;
+        }
+        const drift = Math.abs((Number(video.currentTime) || 0) - target);
+        if (forceSeek || drift > 0.65) {
+            const seekAndPlay = () => {
+                if (protocolActiveVideo !== video) return;
+                const current = state.protocol;
+                if (!current || current.state !== "running") return;
+                const liveElapsed = protocolElapsedNow(current);
+                const liveMax = Math.max(0, Math.min(Number(current.stage_duration_s || 60), Number.isFinite(video.duration) ? video.duration : 60) - 0.25);
+                try { video.currentTime = Math.max(0, Math.min(liveElapsed, liveMax)); } catch (error) { /* ignore */ }
+                video.play().catch(() => {});
+            };
+            if (video.readyState >= 1) {
+                seekAndPlay();
+            } else {
+                video.addEventListener("loadedmetadata", seekAndPlay, { once: true });
+            }
+        } else if (video.paused) {
+            video.play().catch(() => {});
+        }
     }
 
     function setProtocolMedia(protocol) {
         const mediaWrap = $("protocolMedia");
-        const video = $("protocolVideo");
         const image = $("protocolImage");
         const media = protocol.media;
         if (!media || protocol.kind === "completion") {
             mediaWrap.classList.add("hidden");
             image.classList.add("hidden");
-            video.classList.add("hidden");
-            try { video.pause(); } catch (error) { /* ignore */ }
-            currentProtocolMediaKey = "";
+            stopProtocolVideo();
             return;
         }
         mediaWrap.classList.remove("hidden");
         const key = String(protocol.stage_id || "") + "|" + String(media.src || media.image || "");
         if (media.type === "video" && media.src) {
             image.classList.add("hidden");
-            video.classList.remove("hidden");
             if (currentProtocolMediaKey !== key) {
+                detachProtocolVideo();
                 currentProtocolMediaKey = key;
-                try { video.pause(); } catch (error) { /* ignore */ }
-                video.src = media.src;
+                const video = getProtocolVideo(media.src);
                 video.poster = media.poster || "";
                 const config = state.protocolConfig || {};
                 video.muted = config.video_muted !== false;
                 video.defaultMuted = video.muted;
                 video.loop = false;
-                video.load();
-                const elapsed = Number(protocol.stage_elapsed_s || 0);
-                const startAt = Math.max(0, Math.min(elapsed, 59.2));
-                const seekAndPlay = () => {
-                    if (currentProtocolMediaKey !== key) return;
-                    const current = state.protocol;
-                    if (!current || current.state !== "running") return;
-                    try {
-                        if (Number.isFinite(video.duration) && startAt < video.duration - 0.3) {
-                            video.currentTime = startAt;
-                        }
-                    } catch (error) { /* ignore */ }
-                    video.play().catch(() => {});
-                };
-                if (protocol.state === "user_paused") {
-                    try {
-                        if (Number.isFinite(video.duration) && startAt < video.duration - 0.3) {
-                            video.currentTime = startAt;
-                        }
-                    } catch (error) { /* ignore */ }
-                    video.pause();
-                } else if (video.readyState >= 1) {
-                    seekAndPlay();
-                } else {
-                    video.addEventListener("loadedmetadata", seekAndPlay, { once: true });
-                }
-            } else if (protocol.state === "user_paused") {
-                if (!video.paused) video.pause();
-            } else if (video.paused && protocol.state === "running") {
-                video.play().catch(() => {});
+                mediaWrap.appendChild(video);
+                protocolActiveVideo = video;
+                try { video.currentTime = 0; } catch (error) { /* ignore */ }
+                syncProtocolVideo(protocol, true);
+            } else {
+                syncProtocolVideo(protocol, false);
             }
         } else {
-            video.classList.add("hidden");
-            try { video.pause(); } catch (error) { /* ignore */ }
+            detachProtocolVideo();
+            currentProtocolMediaKey = key;
             image.classList.remove("hidden");
             const src = media.image || media.poster || "";
             if (image.dataset.src !== src) {
@@ -1802,7 +1879,6 @@
                 image.src = src;
             }
             image.alt = protocol.prompt || "";
-            currentProtocolMediaKey = key;
         }
     }
 
@@ -1817,11 +1893,51 @@
         if (!view) return;
         view.classList.toggle("hidden", !show);
         if (!show) {
+            renderCache.protocol = "";
             stopProtocolVideo();
             const media = $("protocolMedia");
             if (media) media.classList.add("hidden");
             return;
         }
+        const protocolKey = [
+            protocol.stage_id,
+            protocol.state,
+            protocol.kind,
+            protocol.prompt,
+            protocol.segment_label,
+            protocol.stage_duration_s,
+            protocol.total_stages,
+            protocol.stage_index,
+            protocol.manual_gate ? "1" : "0",
+            protocol.button_label || "",
+            protocol.paused_by_user ? "1" : "0",
+            protocol.can_pause ? "1" : "0",
+            protocol.can_resume ? "1" : "0",
+            protocol.can_next ? "1" : "0",
+            protocol.can_exit ? "1" : "0",
+            protocol.media ? `${protocol.media.type || ""}|${protocol.media.src || ""}|${protocol.media.image || ""}|${protocol.media.poster || ""}` : "",
+            (state.session && state.session.id) || "",
+            $("protocolGateBtn") ? ($("protocolGateBtn").dataset.busy || "") : "",
+            $("protocolPauseBtn") ? ($("protocolPauseBtn").dataset.busy || "") : "",
+            $("protocolNextBtn") ? ($("protocolNextBtn").dataset.busy || "") : "",
+            $("protocolExitBtn") ? ($("protocolExitBtn").dataset.busy || "") : "",
+        ].join("|");
+        if (renderCache.protocol !== protocolKey) {
+            renderCache.protocol = protocolKey;
+            renderProtocolContent(protocol);
+        } else {
+            setProtocolMedia(protocol);
+        }
+        if (show && (
+            protocolEeg.lastFetchAt === 0 ||
+            (!state.socketConnected && (Date.now() - protocolEeg.lastFetchAt) > 1500)
+        )) {
+            fetchRecentEeg();
+        }
+        scheduleProtocolEegDraw();
+    }
+
+    function renderProtocolContent(protocol) {
         const stage = $("protocolStage");
         const kind = protocol.kind || "";
         const index = Number(protocol.stage_index);
@@ -1835,7 +1951,7 @@
         $("protocolStep").textContent = kind === "buffer"
             ? `${Math.round(Number(protocol.stage_duration_s) || 10)} s stabilization buffer`
             : (kind === "inter_stage_buffer"
-                ? `Stage ${index} / ${total} · short buffer`
+                ? `Stage ${index} / ${total} · 10 s buffer`
                 : (index > 0 ? `Stage ${index} / ${total} · ${String(kind).replace(/_/g, " ")}` : ""));
         $("protocolLabel").textContent = protocol.segment_label || (kind === "completion" ? "COMPLETED" : kind === "buffer" ? "CONNECTED_BUFFER" : "");
         $("protocolPrompt").textContent = protocol.prompt || "";
@@ -1847,7 +1963,7 @@
         let subText = "";
         if (protocol.state === "user_paused") subText = "Paused — press Play to resume. Timer and video are frozen.";
         else if (kind === "buffer") subText = "Hold still and relax while the EEG signal stabilizes.";
-        else if (kind === "inter_stage_buffer") subText = "Short buffer before the next stage starts automatically.";
+        else if (kind === "inter_stage_buffer") subText = "Ten-second buffer before the next stage starts automatically.";
         else if (kind === "setup") subText = "Use the button above or on the dashboard when the simulator is ready.";
         else if (kind === "driving") subText = "The stage advances automatically. Drive safely and follow the scenario.";
         else if (kind === "completion") subText = "Recording stopped and finalized. The CSV files are saved.";
@@ -1876,54 +1992,63 @@
         const sessionId = (state.session && state.session.id) || "";
         $("protocolDownloadBtn").disabled = !sessionId;
         $("protocolReviewBtn").disabled = !sessionId;
+    }
 
-        if (show && (
-            protocolEeg.lastFetchAt === 0 ||
-            (!state.socketConnected && (Date.now() - protocolEeg.lastFetchAt) > 1500)
-        )) {
-            fetchRecentEeg();
+    function setProtocolTimerDisplay(text, width, background) {
+        const timer = $("protocolTimer");
+        const fill = $("protocolProgress");
+        if (!timer || !fill) return;
+        if (protocolTimerText !== text) {
+            protocolTimerText = text;
+            timer.textContent = text;
         }
-        drawProtocolEeg();
+        if (protocolTimerWidth !== width) {
+            protocolTimerWidth = width;
+            fill.style.width = width;
+        }
+        if (protocolTimerBackground !== background) {
+            protocolTimerBackground = background;
+            fill.style.background = background;
+        }
     }
 
     function updateProtocolTimer() {
         const protocol = state.protocol;
-        const timer = $("protocolTimer");
-        const fill = $("protocolProgress");
-        if (!protocol || !protocol.stage_id || !timer || !fill) return;
+        if (!protocol || !protocol.stage_id) return;
         if (protocol.state === "user_paused") {
             const duration = Number(protocol.stage_duration_s || 0);
             const elapsed = Number(protocol.stage_elapsed_s || 0);
             const remaining = Number(protocol.stage_remaining_s);
-            timer.textContent = Number.isFinite(remaining) ? formatProtocolClock(remaining) : "--:--";
-            fill.style.background = "";
-            fill.style.width = duration > 0 ? `${Math.min(100, Math.max(0, (elapsed / duration) * 100))}%` : "0%";
+            setProtocolTimerDisplay(
+                Number.isFinite(remaining) ? formatProtocolClock(remaining) : "--:--",
+                duration > 0 ? `${Math.min(100, Math.max(0, (elapsed / duration) * 100))}%` : "0%",
+                ""
+            );
             return;
         }
         if (protocol.state === "paused") {
-            timer.textContent = "PAUSED";
-            fill.style.width = "100%";
-            fill.style.background = "linear-gradient(90deg, #ffd166, #ff85a2)";
+            setProtocolTimerDisplay("PAUSED", "100%", "linear-gradient(90deg, #ffd166, #ff85a2)");
             return;
         }
-        fill.style.background = "";
         if (protocol.state === "completed") {
-            timer.textContent = "00:00";
-            fill.style.width = "100%";
+            setProtocolTimerDisplay("00:00", "100%", "");
             return;
         }
         const duration = Number(protocol.stage_duration_s || 0);
         if (protocol.state === "waiting_for_stream") {
-            timer.textContent = formatProtocolClock(protocol.stage_remaining_s || duration || 10);
-            fill.style.width = "0%";
+            setProtocolTimerDisplay(
+                formatProtocolClock(protocol.stage_remaining_s || duration || 10),
+                "0%",
+                ""
+            );
             return;
         }
-        const elapsedDelta = Math.max(0, (performance.now() - protocolSyncedAt) / 1000);
-        const elapsed = Number(protocol.stage_elapsed_s || 0) + elapsedDelta;
+        const elapsed = protocolElapsedNow(protocol);
         const remaining = duration > 0 ? Math.max(0, duration - elapsed) : Number(protocol.stage_remaining_s || 0);
-        timer.textContent = formatProtocolClock(remaining);
-        if (duration > 0) fill.style.width = `${Math.min(100, Math.max(0, (Math.min(elapsed, duration) / duration) * 100))}%`;
-        else fill.style.width = "0%";
+        const width = duration > 0
+            ? `${Math.min(100, Math.max(0, (Math.min(elapsed, duration) / duration) * 100))}%`
+            : "0%";
+        setProtocolTimerDisplay(formatProtocolClock(remaining), width, "");
     }
 
     async function fetchRecentEeg() {
@@ -1937,8 +2062,9 @@
             if (data && data.ok && Array.isArray(data.samples)) {
                 protocolEeg.sampleRate = Number(data.sample_rate) || protocolEeg.sampleRate;
                 protocolEeg.samples = data.samples.slice(-4096);
+                protocolEeg.statsKey = "";
                 updateEegStatus();
-                drawProtocolEeg();
+                scheduleProtocolEegDraw();
             }
         } catch (error) { /* ignore */ } finally {
             protocolEeg.loading = false;
@@ -1981,12 +2107,32 @@
         status.textContent = `Live · ${Math.round(protocolEeg.sampleRate)} Hz · ${protocolEeg.samples.length} pts`;
     }
 
+    function scheduleProtocolEegDraw() {
+        if (eegDrawPending) return;
+        eegDrawPending = true;
+        const wait = Math.max(0, 95 - (performance.now() - eegLastDrawAt));
+        const run = () => {
+            eegDrawPending = false;
+            if (document.hidden) return;
+            if (typeof requestAnimationFrame === "function") {
+                requestAnimationFrame(() => {
+                    if (!document.hidden) drawProtocolEeg();
+                });
+            } else {
+                drawProtocolEeg();
+            }
+        };
+        if (wait > 0) window.setTimeout(run, wait);
+        else run();
+    }
+
     function drawProtocolEeg() {
         const canvas = $("protocolEegCanvas");
         const view = $("protocolView");
         if (!canvas || !view || view.classList.contains("hidden") || document.body.classList.contains("details-mode")) return;
         const rect = canvas.getBoundingClientRect();
         if (rect.width < 10 || rect.height < 10) return;
+        eegLastDrawAt = performance.now();
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const width = Math.max(200, Math.floor(rect.width));
         const height = Math.max(160, Math.floor(rect.height));
@@ -2002,6 +2148,48 @@
         const windowSeconds = 10;
         const lastT = samples.length ? Number(samples[samples.length - 1][0]) : 0;
         const startT = lastT - windowSeconds;
+        let lo = 0;
+        let hi = samples.length;
+        while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (Number(samples[mid][0]) < startT) lo = mid + 1;
+            else hi = mid;
+        }
+        const startIndex = lo;
+        const visibleCount = samples.length - startIndex;
+        const statsKey = `${startIndex}|${samples.length}|${lastT}`;
+        if (protocolEeg.statsKey !== statsKey) {
+            const stats = [];
+            const statsStride = Math.max(1, Math.floor(visibleCount / 192));
+            for (let channel = 0; channel < 4; channel += 1) {
+                const values = [];
+                let sum = 0;
+                for (let i = startIndex; i < samples.length; i += statsStride) {
+                    const raw = samples[i][channel + 1];
+                    if (raw === null || raw === undefined) continue;
+                    const value = Number(raw);
+                    if (!Number.isFinite(value)) continue;
+                    values.push(value);
+                    sum += value;
+                }
+                let mean = 0;
+                let scale = 25;
+                if (values.length) {
+                    mean = sum / values.length;
+                    const devs = new Array(values.length);
+                    for (let j = 0; j < values.length; j += 1) {
+                        devs[j] = Math.abs(values[j] - mean);
+                    }
+                    devs.sort((a, b) => a - b);
+                    const p95 = devs[Math.min(devs.length - 1, Math.floor(devs.length * 0.95))] || 0;
+                    scale = Math.max(10, p95 * 1.15);
+                }
+                stats.push({ mean, scale });
+            }
+            protocolEeg.stats = stats;
+            protocolEeg.statsKey = statsKey;
+        }
+        const drawStep = Math.max(1, Math.ceil(visibleCount / Math.max(1, width)));
 
         for (let channel = 0; channel < 4; channel += 1) {
             const top = channel * rowH;
@@ -2022,25 +2210,13 @@
             ctx.stroke();
             ctx.setLineDash([]);
 
-            const values = [];
-            for (let i = 0; i < samples.length; i += 1) {
-                const value = samples[i][channel + 1];
-                if (value !== null && value !== undefined && Number.isFinite(Number(value))) {
-                    values.push(Number(value));
-                }
-            }
-            let mean = 0;
-            let scale = 25;
-            if (values.length) {
-                mean = values.reduce((a, b) => a + b, 0) / values.length;
-                const devs = values.map((value) => Math.abs(value - mean)).sort((a, b) => a - b);
-                const p95 = devs[Math.min(devs.length - 1, Math.floor(devs.length * 0.95))] || 0;
-                scale = Math.max(10, p95 * 1.15);
-            }
-            if (samples.length) {
+            const channelStats = protocolEeg.stats[channel] || { mean: 0, scale: 25 };
+            const mean = channelStats.mean;
+            const scale = channelStats.scale;
+            if (visibleCount > 0) {
                 ctx.beginPath();
                 let started = false;
-                for (let i = 0; i < samples.length; i += 1) {
+                for (let i = startIndex; i < samples.length; i += drawStep) {
                     const t = Number(samples[i][0]);
                     const raw = samples[i][channel + 1];
                     const valid = raw !== null && raw !== undefined && Number.isFinite(Number(raw));
@@ -2098,6 +2274,14 @@
         if (chart.points.length > chart.maxPoints) chart.points.shift();
     }
 
+    function scheduleChartDraw() {
+        if (chartDrawRaf) return;
+        chartDrawRaf = requestAnimationFrame(() => {
+            chartDrawRaf = 0;
+            if (!document.hidden) drawChart();
+        });
+    }
+
     function drawChart() {
         const canvas = $("trendCanvas");
         const context = canvas.getContext("2d");
@@ -2114,9 +2298,11 @@
         context.setTransform(1, 0, 0, 1, 0, 0);
         context.clearRect(0, 0, w, h);
 
-        const style = getComputedStyle(document.body);
-        const grid = style.getPropertyValue("--line").trim() || "rgba(255,133,162,0.18)";
-        context.strokeStyle = grid;
+        if (!chartGridColor) {
+            const style = getComputedStyle(document.body);
+            chartGridColor = style.getPropertyValue("--line").trim() || "rgba(255,133,162,0.18)";
+        }
+        context.strokeStyle = chartGridColor;
         context.lineWidth = Math.max(1, dpr);
         for (let i = 1; i < 4; i += 1) {
             const y = (h / 4) * i;
@@ -2129,22 +2315,30 @@
         $("chartEmpty").classList.toggle("hidden", chart.points.length >= 2);
         if (chart.points.length < 2) return;
         const keys = ["delta", "theta", "alpha", "beta", "gamma"];
-        const maxValue = Math.max(
-            10,
-            ...chart.points.flatMap((point) => keys.map((key) => Number(point[key]) || 0))
-        ) * 1.12;
-        keys.forEach((key) => {
+        let maxValue = 10;
+        for (let i = 0; i < chart.points.length; i += 1) {
+            const point = chart.points[i];
+            for (let k = 0; k < keys.length; k += 1) {
+                const value = Number(point[keys[k]]) || 0;
+                if (value > maxValue) maxValue = value;
+            }
+        }
+        maxValue *= 1.12;
+        const xStep = w / Math.max(1, chart.maxPoints - 1);
+        for (let k = 0; k < keys.length; k += 1) {
+            const key = keys[k];
             context.strokeStyle = chart.colors[key];
             context.lineWidth = 1.6 * dpr;
             context.beginPath();
-            chart.points.forEach((point, index) => {
-                const x = (index / Math.max(1, chart.maxPoints - 1)) * w;
-                const y = h - Math.min(1, Math.max(0, point[key] / maxValue)) * (h - 8) - 4;
+            for (let index = 0; index < chart.points.length; index += 1) {
+                const point = chart.points[index];
+                const x = index * xStep;
+                const y = h - Math.min(1, Math.max(0, (Number(point[key]) || 0) / maxValue)) * (h - 8) - 4;
                 if (index === 0) context.moveTo(x, y);
                 else context.lineTo(x, y);
-            });
+            }
             context.stroke();
-        });
+        }
     }
 
     // ---------------------------------------------------------------
@@ -2282,6 +2476,7 @@
                 $("footerStatus").textContent = "Protocol exited; session saved.";
             }
         } catch (error) {
+            renderCache.protocol = "";
             const sub = $("protocolSub");
             if (sub) sub.textContent = error.message || "Protocol action failed.";
             if (button) button.disabled = false;
@@ -2342,6 +2537,7 @@
             const data = await postJson("/api/protocol/start-scenario", { gate: protocol.stage_id });
             applyState(data);
         } catch (error) {
+            renderCache.protocol = "";
             $("protocolSub").textContent = error.message || "Could not start scenario.";
             button.disabled = false;
         } finally {
@@ -2387,6 +2583,7 @@
         state.latest = data;
         pushChartPoint(data);
         renderMetrics();
+        scheduleChartDraw();
     });
 
     socket.on("marker_update", (event) => {
@@ -2399,7 +2596,7 @@
         if (!data) return;
         if (data.sample_rate) protocolEeg.sampleRate = Number(data.sample_rate) || protocolEeg.sampleRate;
         addEegSamples(data.samples || []);
-        drawProtocolEeg();
+        scheduleProtocolEegDraw();
     });
 
     // ---------------------------------------------------------------
@@ -2410,6 +2607,7 @@
         document.body.classList.toggle("light-mode", light);
         $("themeToggle").textContent = light ? "Light" : "Dark";
         localStorage.setItem("neurodrive-theme", light ? "light" : "dark");
+        chartGridColor = "";
         drawChart();
     }
 
@@ -2435,7 +2633,7 @@
             drawChart();
             renderProtocol();
             updateProtocolTimer();
-            drawProtocolEeg();
+            scheduleProtocolEegDraw();
         }, 60);
         if (detailed) window.scrollTo({ top: 0 });
     }
@@ -2542,12 +2740,14 @@
         if (!active && !protocolCompleted) showSessionModal();
     });
 
-    setInterval(() => { if (!document.hidden) updateTimers(); }, 250);
-    setInterval(() => { if (!document.hidden) drawChart(); }, 250);
-    setInterval(() => { if (!document.hidden) updateProtocolTimer(); }, 120);
-    setInterval(() => { if (!document.hidden) fetchState(); }, 5000);
+    setInterval(() => { if (!document.hidden) updateTimers(); }, 500);
+    setInterval(() => { if (!document.hidden) updateProtocolTimer(); }, 200);
     setInterval(() => {
-        if (document.hidden) return;
+        if (document.hidden || state.socketConnected) return;
+        fetchState();
+    }, 5000);
+    setInterval(() => {
+        if (document.hidden || state.socketConnected) return;
         const protocol = state.protocol;
         if (protocol && protocol.enabled && ["waiting_for_stream", "running", "paused"].includes(protocol.state)) {
             fetchState();
@@ -2555,7 +2755,7 @@
     }, 1000);
     window.addEventListener("resize", () => {
         drawChart();
-        drawProtocolEeg();
+        scheduleProtocolEegDraw();
     });
 })();
 </script>

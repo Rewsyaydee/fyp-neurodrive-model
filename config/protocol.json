@@ -20,6 +20,7 @@
       "duration_s": 10,
       "prompt": "STABILIZING EEG SIGNAL\nPlease sit still",
       "tts": "Signal stabilizing. Please sit still.",
+      "tts_audio": "/static/protocol/tts/connected_buffer.wav",
       "media": null
     },
     {
@@ -30,6 +31,7 @@
       "duration_s": 60,
       "prompt": "EYE CLOSED",
       "tts": "Eye closed.",
+      "tts_audio": "/static/protocol/tts/eye_closed.wav",
       "media": null
     },
     {
@@ -37,9 +39,10 @@
       "stage_index": 2,
       "segment_label": "INTER_STAGE_BUFFER",
       "kind": "inter_stage_buffer",
-      "duration_s": 5,
+      "duration_s": 10,
       "prompt": "BUFFER",
-      "tts": "",
+      "tts": "Ten-second buffer. Please remain still.",
+      "tts_audio": "/static/protocol/tts/buffer.wav",
       "media": null
     },
     {
@@ -50,6 +53,7 @@
       "duration_s": 60,
       "prompt": "EYE OPEN",
       "tts": "Eye open.",
+      "tts_audio": "/static/protocol/tts/eye_open.wav",
       "media": null
     },
     {
@@ -57,9 +61,10 @@
       "stage_index": 4,
       "segment_label": "INTER_STAGE_BUFFER",
       "kind": "inter_stage_buffer",
-      "duration_s": 5,
+      "duration_s": 10,
       "prompt": "BUFFER",
-      "tts": "",
+      "tts": "Ten-second buffer. Please remain still.",
+      "tts_audio": "/static/protocol/tts/buffer.wav",
       "media": null
     },
     {
@@ -70,6 +75,7 @@
       "duration_s": 60,
       "prompt": "HAPPY",
       "tts": "Happy.",
+      "tts_audio": "/static/protocol/tts/happy.wav",
       "media": {
         "type": "video",
         "src": "/static/protocol/videos/happy.webm",
@@ -83,9 +89,10 @@
       "stage_index": 6,
       "segment_label": "INTER_STAGE_BUFFER",
       "kind": "inter_stage_buffer",
-      "duration_s": 5,
+      "duration_s": 10,
       "prompt": "BUFFER",
-      "tts": "",
+      "tts": "Ten-second buffer. Please remain still.",
+      "tts_audio": "/static/protocol/tts/buffer.wav",
       "media": null
     },
     {
@@ -96,6 +103,7 @@
       "duration_s": 60,
       "prompt": "CALM",
       "tts": "Calm.",
+      "tts_audio": "/static/protocol/tts/calm.wav",
       "media": {
         "type": "video",
         "src": "/static/protocol/videos/calm.webm",
@@ -109,9 +117,10 @@
       "stage_index": 8,
       "segment_label": "INTER_STAGE_BUFFER",
       "kind": "inter_stage_buffer",
-      "duration_s": 5,
+      "duration_s": 10,
       "prompt": "BUFFER",
-      "tts": "",
+      "tts": "Ten-second buffer. Please remain still.",
+      "tts_audio": "/static/protocol/tts/buffer.wav",
       "media": null
     },
     {
@@ -122,6 +131,7 @@
       "duration_s": 60,
       "prompt": "SAD",
       "tts": "Sad.",
+      "tts_audio": "/static/protocol/tts/sad.wav",
       "media": {
         "type": "video",
         "src": "/static/protocol/videos/sad.webm",
@@ -135,9 +145,10 @@
       "stage_index": 10,
       "segment_label": "INTER_STAGE_BUFFER",
       "kind": "inter_stage_buffer",
-      "duration_s": 5,
+      "duration_s": 10,
       "prompt": "BUFFER",
-      "tts": "",
+      "tts": "Ten-second buffer. Please remain still.",
+      "tts_audio": "/static/protocol/tts/buffer.wav",
       "media": null
     },
     {
@@ -148,6 +159,7 @@
       "duration_s": 60,
       "prompt": "FEAR",
       "tts": "Fear.",
+      "tts_audio": "/static/protocol/tts/fear.wav",
       "media": {
         "type": "video",
         "src": "/static/protocol/videos/fear.webm",
@@ -161,9 +173,10 @@
       "stage_index": 12,
       "segment_label": "INTER_STAGE_BUFFER",
       "kind": "inter_stage_buffer",
-      "duration_s": 5,
+      "duration_s": 10,
       "prompt": "BUFFER",
-      "tts": "",
+      "tts": "Ten-second buffer. Please remain still.",
+      "tts_audio": "/static/protocol/tts/buffer.wav",
       "media": null
     },
     {
@@ -174,6 +187,7 @@
       "duration_s": null,
       "prompt": "MANUAL SETUP: Configure Scenario 1 (High Traffic Jam + Heavy Rain) and click 'Start Scenario 1' when ready.",
       "tts": "Manual setup. Configure Scenario 1: High Traffic Jam and Heavy Rain. Click Start Scenario 1 when ready.",
+      "tts_audio": "/static/protocol/tts/simulator_setup_1.wav",
       "button_label": "Start Scenario 1",
       "media": null
     },
@@ -185,6 +199,7 @@
       "duration_s": 360,
       "prompt": "DRIVING SIMULATOR — High Traffic Jam + Heavy Rain",
       "tts": "Driving simulator. High Traffic Jam and Heavy Rain.",
+      "tts_audio": "/static/protocol/tts/driving_high_traffic_rain.wav",
       "study_condition": "STRESS",
       "media": null
     },
@@ -193,9 +208,10 @@
       "stage_index": 15,
       "segment_label": "INTER_STAGE_BUFFER",
       "kind": "inter_stage_buffer",
-      "duration_s": 5,
+      "duration_s": 10,
       "prompt": "BUFFER",
-      "tts": "",
+      "tts": "Ten-second buffer. Please remain still.",
+      "tts_audio": "/static/protocol/tts/buffer.wav",
       "media": null
     },
     {
@@ -206,6 +222,7 @@
       "duration_s": null,
       "prompt": "MANUAL SETUP: Configure Scenario 2 (Low Traffic + No Rain) and click 'Start Scenario 2' when ready.",
       "tts": "Manual setup. Configure Scenario 2: Low Traffic and No Rain. Click Start Scenario 2 when ready.",
+      "tts_audio": "/static/protocol/tts/simulator_setup_2.wav",
       "button_label": "Start Scenario 2",
       "media": null
     },
@@ -217,6 +234,7 @@
       "duration_s": 360,
       "prompt": "DRIVING SIMULATOR — Low Traffic + No Rain",
       "tts": "Driving simulator. Low Traffic and No Rain.",
+      "tts_audio": "/static/protocol/tts/driving_low_traffic_clear.wav",
       "study_condition": "CALM",
       "media": null
     },
@@ -225,9 +243,10 @@
       "stage_index": 18,
       "segment_label": "INTER_STAGE_BUFFER",
       "kind": "inter_stage_buffer",
-      "duration_s": 5,
+      "duration_s": 10,
       "prompt": "BUFFER",
-      "tts": "",
+      "tts": "Ten-second buffer. Please remain still.",
+      "tts_audio": "/static/protocol/tts/buffer.wav",
       "media": null
     },
     {
@@ -238,6 +257,7 @@
       "duration_s": 60,
       "prompt": "EYE CLOSED",
       "tts": "Eye closed.",
+      "tts_audio": "/static/protocol/tts/eye_closed.wav",
       "media": null
     },
     {
@@ -245,9 +265,10 @@
       "stage_index": 20,
       "segment_label": "INTER_STAGE_BUFFER",
       "kind": "inter_stage_buffer",
-      "duration_s": 5,
+      "duration_s": 10,
       "prompt": "BUFFER",
-      "tts": "",
+      "tts": "Ten-second buffer. Please remain still.",
+      "tts_audio": "/static/protocol/tts/buffer.wav",
       "media": null
     },
     {
@@ -258,6 +279,7 @@
       "duration_s": 60,
       "prompt": "EYE OPEN",
       "tts": "Eye open.",
+      "tts_audio": "/static/protocol/tts/eye_open.wav",
       "media": null
     },
     {
@@ -265,9 +287,10 @@
       "stage_index": 22,
       "segment_label": "INTER_STAGE_BUFFER",
       "kind": "inter_stage_buffer",
-      "duration_s": 5,
+      "duration_s": 10,
       "prompt": "BUFFER",
-      "tts": "",
+      "tts": "Ten-second buffer. Please remain still.",
+      "tts_audio": "/static/protocol/tts/buffer.wav",
       "media": null
     },
     {
@@ -278,6 +301,7 @@
       "duration_s": null,
       "prompt": "THANK YOU",
       "tts": "Thank you. Recording complete.",
+      "tts_audio": "/static/protocol/tts/completed.wav",
       "media": null
     }
   ],

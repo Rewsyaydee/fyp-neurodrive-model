@@ -8,9 +8,10 @@ Creates:
 
 Requires ffmpeg + ffprobe on PATH for the video compression step. The images
 are the poster JPEGs embedded in the PPTX emotion slides. The 60 s MP4 clips are
-re-encoded to small 720p VP9/Opus WebM files (stereo audio preserved) for
-browser and Qt WebEngine visual playback, and their original stereo audio is
-also extracted to OGG Vorbis for the single server-side stage audio player.
+re-encoded to small 720p VP9 WebM files with the audio track stripped (the
+browser and Qt WebEngine only render them visually), and their original stereo
+audio is extracted separately to OGG Vorbis for the single server-side stage
+audio player.
 """
 
 from __future__ import annotations
@@ -70,8 +71,7 @@ def compress_videos(pptx: Path, crf: int = 36, height: int = 720) -> None:
                     str(source),
                     "-map",
                     "0:v:0",
-                    "-map",
-                    "0:a:0",
+                    "-an",
                     "-vf",
                     f"scale={height}:-2",
                     "-c:v",
@@ -86,12 +86,6 @@ def compress_videos(pptx: Path, crf: int = 36, height: int = 720) -> None:
                     "4",
                     "-deadline",
                     "good",
-                    "-c:a",
-                    "libopus",
-                    "-b:a",
-                    "96k",
-                    "-ac",
-                    "2",
                     str(target),
                 ]
                 subprocess.run(command, check=True)

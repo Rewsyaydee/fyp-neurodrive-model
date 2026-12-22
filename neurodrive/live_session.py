@@ -330,9 +330,15 @@ class LiveSessionManager:
             voice=str(tts_cfg.get("voice") or ""),
         )
         audio_cfg = self._protocol_config.get("audio") or {}
+        try:
+            tts_volume = max(0.0, min(1.0, float(tts_cfg.get("volume", 100)) / 100.0))
+        except (TypeError, ValueError):
+            tts_volume = 1.0
         self._stage_audio = audio_player if audio_player is not None else StageAudioPlayer(
             enabled=bool(audio_cfg.get("enabled", True)),
             volume=float(audio_cfg.get("volume", 0.85) or 0.85),
+            cue_enabled=bool(tts_cfg.get("enabled", True)),
+            cue_volume=tts_volume,
             log=print,
         )
         self._protocol_transition_log: List[Dict[str, Any]] = []
@@ -590,8 +596,9 @@ class LiveSessionManager:
             record["host_time_iso"] = boundary_host
             self._protocol_transition_log.append(record)
             self._write_metadata_locked()
-            self._apply_protocol_audio(event)
         self._emit_state(force=True)
+        # Audio loading/playback must not hold the live-session lock.
+        self._apply_protocol_audio(event)
 
     def _label_for_sample_locked(self, timestamp: float) -> Tuple[str, Optional[int]]:
         """Resolve the protocol stage active at the sample's own LSL timestamp."""
@@ -621,22 +628,79 @@ class LiveSessionManager:
                 return PROJECT_ROOT / relative
         return PROJECT_ROOT / "static" / "protocol" / "audio" / f"{str(stage.get('id') or '').lower()}.ogg"
 
+    def _static_asset_path(self, url: str) -> Optional[Path]:
+        text = str(url or "").strip()
+        if not text:
+            return None
+        relative = text.lstrip("/")
+        if relative.startswith("static/"):
+            return PROJECT_ROOT / relative
+        return None
+
+    def _protocol_tts_audio_path(self, stage: Optional[Dict[str, Any]]) -> Optional[Path]:
+        if not stage:
+            return None
+        return self._static_asset_path(str(stage.get("tts_audio") or ""))
+
+    def _protocol_cue_paths(self) -> List[Path]:
+        paths: List[Path] = []
+        seen: set[str] = set()
+        for stage in self._protocol.stages:
+            path = self._protocol_tts_audio_path(stage)
+            if path is None:
+                continue
+            key = str(path)
+            if key in seen:
+                continue
+            seen.add(key)
+            paths.append(path)
+        return paths
+
+    def _prepare_protocol_audio(self) -> None:
+        """Warm the mixer and preload cue WAVs outside the live-session lock."""
+        try:
+            stop = getattr(self._stage_audio, "stop", None)
+            if callable(stop):
+                stop()
+            prepare = getattr(self._stage_audio, "prepare", None)
+            if callable(prepare):
+                prepare(self._protocol_cue_paths())
+        except Exception:
+            pass
+
+    def _clear_speech(self) -> None:
+        clear = getattr(self._tts, "clear", None)
+        if callable(clear):
+            try:
+                clear()
+            except Exception:
+                pass
+
     def _apply_protocol_audio(self, event: Dict[str, Any]) -> None:
         event_type = str(event.get("event") or "")
         stage_id = str(event.get("stage_id") or "")
         kind = str(event.get("kind") or "")
         stage = self._protocol.stage_by_id.get(stage_id)
         if event_type == "start":
+            self._clear_speech()
             if kind == "emotion" and stage is not None:
+                stop_cue = getattr(self._stage_audio, "stop_cue", None)
+                if callable(stop_cue):
+                    stop_cue()
                 path = self._stage_audio_path(stage)
                 if path is not None:
                     self._stage_audio.play(stage_id.lower(), str(path))
             else:
                 self._stage_audio.stop()
         elif event_type == "end":
+            self._clear_speech()
             self._stage_audio.stop()
-        elif event_type == "pause" and kind == "emotion":
+        elif event_type == "pause":
+            self._clear_speech()
             self._stage_audio.pause()
+            stop_cue = getattr(self._stage_audio, "stop_cue", None)
+            if callable(stop_cue):
+                stop_cue()
         elif event_type == "resume" and kind == "emotion":
             self._stage_audio.resume()
 
@@ -644,7 +708,17 @@ class LiveSessionManager:
         if not self._active:
             return
         text = str(stage.get("tts") or "").strip()
-        if text:
+        cue_path = self._protocol_tts_audio_path(stage)
+        cue_id = str(stage.get("id") or "").lower()
+        played = False
+        if cue_path is not None:
+            play_cue = getattr(self._stage_audio, "play_cue", None)
+            if callable(play_cue):
+                try:
+                    played = bool(play_cue(cue_id, str(cue_path)))
+                except Exception:
+                    played = False
+        if not played and text:
             self._tts.speak(text)
 
     def _on_protocol_complete(self) -> None:
@@ -678,6 +752,11 @@ class LiveSessionManager:
         condition: str = "",
         notes: str = "",
     ) -> Dict[str, Any]:
+        with self._lock:
+            if self._active:
+                raise SessionError("A session is already recording. End it before starting another.")
+        # Warm pygame and preload cue WAVs outside the live-session lock.
+        self._prepare_protocol_audio()
         with self._lock:
             if self._active:
                 raise SessionError("A session is already recording. End it before starting another.")
@@ -797,8 +876,20 @@ class LiveSessionManager:
             self._protocol_thread = None
             self._buffer = []
             self._eeg_pending = []
-            self._stage_audio.stop()
 
+        try:
+            if self._protocol.snapshot().get("state") == "completed":
+                # Let the final spoken cue finish after the recording is saved.
+                stop_music = getattr(self._stage_audio, "stop_music", None)
+                if callable(stop_music):
+                    stop_music()
+                else:
+                    self._stage_audio.stop()
+            else:
+                self._clear_speech()
+                self._stage_audio.stop()
+        except Exception:
+            pass
         self._emit_state(force=True)
         return self.get_state()
 
