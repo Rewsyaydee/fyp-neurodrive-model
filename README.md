@@ -51,10 +51,11 @@ It can run with a real headset (Muse S Athena via OpenMuse, or Muse 2 via musels
 - 🗣️ **Natural neural TTS cues** — pre-generated 48 kHz stereo WAV cues (`static/protocol/tts/`) are played by the server-side audio player, with Windows SAPI as the fallback if a cue is missing or unplayable.
 - 🎧 **Original stereo stage audio** — played by one server-side player (`neurodrive/audio.py`) while videos remain visually muted to prevent double/blocked audio.
 - ⚡ **Smoother protocol flow** — local vendored Socket.IO client with HTTP polling fallback, reused/preloaded stage videos, throttled EEG/trend drawing, and locally interpolated timers reduce lag across the dashboard, HUD, and overlays.
+- 🩺 **Data-collection quality gate** — live features now flag epochs with **all 4 channels clean**, a preflight check waits for 5 s of clean signal before auto-starting, the protocol view/HUD show per-channel status and warnings, and completed sessions auto-save a label draft for Review.
 - 👁️ **60-second eye baselines** — all four eye-closed/open blocks are 60 s; every other original duration is unchanged.
 - 🪟 **Compact in-game HUD** — top-center prompt banner, mini HUD, and a clickable bottom control bar with Pause/Play, Next Stage, Start Scenario, Hide HUD, and Exit.
 - 🏷️ **Actual session names in Review** — Library, Session Review, and Compare show saved names such as `mainmin`, while exports keep pseudonymous aliases (`P01`, `P02`, ...).
-- ✅ **107 passing tests** — protocol timing/buffers, audio/TTS cues, CSV alignment, review catalog, HUD tools, and study model tests.
+- ✅ **119 passing tests** — protocol timing/buffers, audio/TTS cues, signal gate, artifact checks, CSV alignment, review catalog, HUD tools, and study model tests.
 
 ---
 
@@ -65,7 +66,7 @@ It can run with a real headset (Muse S Athena via OpenMuse, or Muse 2 via musels
 | 🎥 **Record a participant** | Double-click **`START_NEURODRIVE.bat`** | One-click Windows launcher; choose Muse S Athena (OpenMuse) or Muse 2 |
 | 📚 **Review saved sessions** | Double-click **`START_REVIEW.bat`** | Runs at `http://127.0.0.1:8000`; no headset or game needed |
 | 🧪 **Try without hardware** | `START_NEURODRIVE.bat` → option `3` | Simulation uses the legacy dashboard/API on port `5001` |
-| ✅ **Run the tests** | `.venv\Scripts\python.exe -m unittest discover -s tests` | Current suite: **107 tests** |
+| ✅ **Run the tests** | `.venv\Scripts\python.exe -m unittest discover -s tests` | Current suite: **119 tests** |
 
 ### 🚀 One-click Windows launcher
 
@@ -255,6 +256,8 @@ COMPLETED · auto-save ✅
 - **Driving study markers:** `DRIVING_HIGH_TRAFFIC_RAIN` emits `STRESS_START/END`; `DRIVING_LOW_TRAFFIC_CLEAR` emits `CALM_START/END`. The driving END marker fires before the following buffer, so buffers never enter driving segments. The emotion `CALM` stage never emits a study `CALM` marker.
 - **Original audio:** stereo audio for `HAPPY/CALM/SAD/FEAR` plays through one server-side pygame mixer; videos stay visually muted to avoid double audio or browser autoplay blocks. Audio pauses/resumes with Pause/Play and stops immediately on stage end, Next Stage, Exit, completion, or session stop.
 - **TTS:** stage announcements, including every 10-second buffer, play pre-generated neural WAV cues (`Edge TTS`, default `en-US-AriaNeural`) through the server-side cue channel. If a cue file is missing or unplayable, announcements fall back to Windows SAPI (`System.Speech` via PowerShell, no extra pip package). Cues stop on stage changes, Pause, and Exit; the completion cue is allowed to finish. Configure under `tts` (`enabled`, `rate`, `volume`, `voice`) or mute with `NEURODRIVE_TTS=0`. Regenerate cues with `tools/generate_tts_assets.py`.
+- **Preflight signal check:** the protocol does not auto-start while electrodes are bad. It records the stream but waits for **5 continuous seconds with all four channels clean** (`signal_check` in `config/protocol.json`). The dashboard/stage banner show `SIGNAL CHECK`, the bad channel names, and progress; a researcher **Start anyway** button (or `POST /api/protocol/start-anyway`) overrides it and logs `SIGNAL_CHECK_OVERRIDE`. Markers: `SIGNAL_CHECK_STARTED`, `SIGNAL_CHECK_PASSED`, `SIGNAL_CHECK_OVERRIDE`.
+- **Signal health and labels:** live quality now matches the offline rule (raw rail/flat/NaN + filtered amplitude), and every feature CSV row carries `bad_channels`, `artifact_flag`, `valid_channel_count`, and `bad_reasons`. Review readiness uses the percentage of rows with **all 4 channels clean**. At session end a label draft is saved to `data/labels/<session>.json` if no labels file exists, so segments are not lost; questionnaires still must be completed in Review.
 
 <details>
 <summary><b>📋 Full protocol table (24 configured states including COMPLETED)</b></summary>
@@ -349,7 +352,7 @@ The review dashboard opens in a **simple one-screen view** (larger type, no page
 A session becomes **Ready** (eligible for export/analysis) when it has:
 
 - valid **CALM** and **STRESS** segments of at least **5 minutes each**,
-- mean/feature quality with at least **70%** of feature rows at quality ≥ 70,
+- at least **70%** of live feature rows with **all 4 channels clean** (mean quality is shown for reference, not used as the pass rule),
 - required **post-calm** and **post-stress STAI-6 + SAM** questionnaires complete,
 - no blocking flags (unclosed segments, low quality, short conditions, missing questionnaire),
 - not excluded by the researcher.
@@ -558,6 +561,7 @@ config/                          # protocol.json, hud.json, game_events.json, la
 - `GET /api/stream/probe` — check for an advertising EEG stream without starting a session
 - `GET /api/protocol/config` — central protocol configuration for UI preloading
 - `POST /api/protocol/start-scenario` — resume from a manual setup pause (`{"gate": "SIMULATOR_SETUP_1"}`)
+- `POST /api/protocol/start-anyway` — override the preflight signal check and start the protocol (logs `SIGNAL_CHECK_OVERRIDE`)
 - `POST /api/protocol/pause` / `POST /api/protocol/resume` — freeze/resume a timed stage from its exact remaining time
 - `POST /api/protocol/next-stage` — immediately advance to the next stage
 - `POST /api/protocol/exit` — stop protocol, finalize/save session, return to normal dashboard

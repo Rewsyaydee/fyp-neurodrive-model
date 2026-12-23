@@ -1043,6 +1043,40 @@
             color: #fff;
             white-space: nowrap;
         }
+        .protocol-channels {
+            flex: 0 0 auto;
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 6px;
+        }
+        .protocol-channel {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            padding: 5px 8px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            background: rgba(255, 255, 255, 0.04);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.68rem;
+            color: var(--muted);
+        }
+        .protocol-channel b { font-weight: 700; color: #fff; }
+        .protocol-channel.ok { border-color: rgba(68, 255, 154, 0.35); }
+        .protocol-channel.ok b { color: #44ff9a; }
+        .protocol-channel.bad { border-color: rgba(255, 102, 128, 0.65); background: rgba(255, 102, 128, 0.12); }
+        .protocol-channel.bad b { color: #ff85a2; }
+        .protocol-signal-warning {
+            flex: 0 0 auto;
+            padding: 6px 10px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 209, 102, 0.45);
+            background: rgba(255, 209, 102, 0.12);
+            color: #ffd166;
+            font-size: 0.78rem;
+            line-height: 1.3;
+        }
         @media (max-width: 1400px) {
             .protocol-content { grid-template-columns: minmax(0, 1.25fr) minmax(340px, 1fr); }
         }
@@ -1273,6 +1307,7 @@
             </div>
             <div class="protocol-top-right">
                 <span class="protocol-label-chip" id="protocolLabel">--</span>
+                <button class="btn small hidden" id="protocolStartAnywayBtn" type="button" title="Start the protocol despite bad signal quality">Start anyway</button>
                 <button class="btn small" id="protocolPauseBtn" type="button">Pause</button>
                 <button class="btn small" id="protocolNextBtn" type="button">Next Stage</button>
                 <button class="btn small danger" id="protocolExitBtn" type="button">Exit</button>
@@ -1297,6 +1332,13 @@
                     <span>Live EEG &middot; 4 channels</span>
                     <span id="protocolEegStatus">Waiting for signal&hellip;</span>
                 </div>
+                <div class="protocol-channels" id="protocolChannels">
+                    <div class="protocol-channel" id="pchAF7"><span>AF7</span><b>--</b></div>
+                    <div class="protocol-channel" id="pchAF8"><span>AF8</span><b>--</b></div>
+                    <div class="protocol-channel" id="pchTP9"><span>TP9</span><b>--</b></div>
+                    <div class="protocol-channel" id="pchTP10"><span>TP10</span><b>--</b></div>
+                </div>
+                <div class="protocol-signal-warning hidden" id="protocolSignalWarning"></div>
                 <canvas id="protocolEegCanvas"></canvas>
                 <div class="protocol-eeg-footer">
                     <span>AF7 &middot; AF8 &middot; TP9 &middot; TP10</span>
@@ -1348,6 +1390,7 @@
         lastStateAt: 0,
         protocol: null,
         protocolConfig: null,
+        signalCheck: null,
     };
 
     const chart = {
@@ -1448,6 +1491,7 @@
         state.segments = Array.isArray(data.segments) ? data.segments : [];
         state.counts = data.counts || {};
         state.protocol = data.protocol || null;
+        state.signalCheck = data.signal_check || null;
         protocolSyncedAt = performance.now();
         if (data.latest) state.latest = data.latest;
         if (Array.isArray(data.recent_markers)) state.recentMarkers = data.recent_markers;
@@ -1570,6 +1614,7 @@
 
     function renderMetrics() {
         const data = state.latest;
+        renderProtocolChannels();
         const metricsKey = data ? JSON.stringify(data) : "none";
         if (renderCache.metrics === metricsKey) return;
         renderCache.metrics = metricsKey;
@@ -1607,7 +1652,14 @@
         $("thetaBeta").textContent = fmtNumber(data.theta_beta_ratio, 2);
         $("alphaSum").textContent = fmtNumber(data.alpha_sum_ratio, 3);
         $("highFreq").textContent = fmtNumber(data.high_freq_ratio, 2);
-        $("signalQuality").textContent = fmtNumber(data.signal_quality, 0) + "/100";
+        const badInfo = badChannelInfo(data);
+        let validCount = Number(data.valid_channel_count);
+        if (!Number.isFinite(validCount) && badInfo.known) {
+            validCount = Math.max(0, 4 - badInfo.list.length);
+        }
+        $("signalQuality").textContent = Number.isFinite(validCount)
+            ? `${validCount}/4 OK`
+            : fmtNumber(data.signal_quality, 0) + "/100";
 
         const channelQuality = data.channel_quality || {};
         ["AF7", "AF8", "TP9", "TP10"].forEach((channel) => {
@@ -1882,12 +1934,86 @@
         }
     }
 
+    function signalCheckActive() {
+        const protocol = state.protocol;
+        const sc = state.signalCheck;
+        return Boolean(
+            protocol && protocol.enabled && protocol.state === "waiting_for_stream" &&
+            state.session && state.session.active &&
+            sc && sc.enabled && sc.started === true && !sc.passed
+        );
+    }
+
+    function badChannelInfo(payload) {
+        if (!payload || typeof payload !== "object") return { known: false, list: [] };
+        const field = payload.bad_channels;
+        if (field === undefined || field === null) return { known: false, list: [] };
+        if (Array.isArray(field)) {
+            return { known: true, list: field.map((name) => String(name)).filter(Boolean) };
+        }
+        return {
+            known: true,
+            list: String(field).split(";").map((name) => name.trim()).filter(Boolean),
+        };
+    }
+
+    function renderProtocolChannels() {
+        const data = state.latest || null;
+        const bad = badChannelInfo(data);
+        const reasons = (data && data.channel_reasons) || {};
+        const sc = state.signalCheck || null;
+        ["AF7", "AF8", "TP9", "TP10"].forEach((channel) => {
+            const el = $(`pch${channel}`);
+            if (!el) return;
+            const value = el.querySelector("b");
+            let text = "--";
+            let cls = "protocol-channel";
+            if (data) {
+                if (bad.known) {
+                    if (bad.list.includes(channel)) {
+                        const why = Array.isArray(reasons[channel]) ? reasons[channel] : [];
+                        text = why.length ? String(why[0]).toUpperCase() : "BAD";
+                        cls += " bad";
+                    } else {
+                        text = "OK";
+                        cls += " ok";
+                    }
+                } else {
+                    const score = Number((data.channel_quality || {})[channel]);
+                    if (Number.isFinite(score)) {
+                        text = score >= 70 ? "OK" : score >= 40 ? "CHECK" : "BAD";
+                        cls += text === "OK" ? " ok" : " bad";
+                    }
+                }
+            }
+            el.className = cls;
+            if (value) value.textContent = text;
+        });
+        const warning = $("protocolSignalWarning");
+        if (!warning) return;
+        let badList = bad.known ? bad.list : [];
+        if (!badList.length && sc && Array.isArray(sc.bad_channels)) badList = sc.bad_channels;
+        if (state.session && state.session.active && badList.length) {
+            warning.textContent = `Signal warning: ${badList.join(", ")} bad — adjust headset / electrode contact.`;
+            warning.classList.remove("hidden");
+        } else if (signalCheckActive()) {
+            const good = Number(sc.good_seconds || 0).toFixed(1);
+            const required = Number(sc.required_good_seconds || 0).toFixed(0);
+            warning.textContent = `Signal check: waiting for all 4 channels clean (${good} / ${required} s).`;
+            warning.classList.remove("hidden");
+        } else {
+            warning.classList.add("hidden");
+        }
+    }
+
     function renderProtocol() {
         const protocol = state.protocol;
-        const show = Boolean(
+        const preflight = signalCheckActive();
+        const normalShow = Boolean(
             protocol && protocol.enabled && protocol.stage_id &&
             ["waiting_for_stream", "running", "user_paused", "paused", "completed"].includes(protocol.state)
         );
+        const show = preflight || normalShow;
         document.body.classList.toggle("protocol-mode", show);
         const view = $("protocolView");
         if (!view) return;
@@ -1897,36 +2023,59 @@
             stopProtocolVideo();
             const media = $("protocolMedia");
             if (media) media.classList.add("hidden");
+            const startAnyway = $("protocolStartAnywayBtn");
+            if (startAnyway) startAnyway.classList.add("hidden");
             return;
         }
-        const protocolKey = [
-            protocol.stage_id,
-            protocol.state,
-            protocol.kind,
-            protocol.prompt,
-            protocol.segment_label,
-            protocol.stage_duration_s,
-            protocol.total_stages,
-            protocol.stage_index,
-            protocol.manual_gate ? "1" : "0",
-            protocol.button_label || "",
-            protocol.paused_by_user ? "1" : "0",
-            protocol.can_pause ? "1" : "0",
-            protocol.can_resume ? "1" : "0",
-            protocol.can_next ? "1" : "0",
-            protocol.can_exit ? "1" : "0",
-            protocol.media ? `${protocol.media.type || ""}|${protocol.media.src || ""}|${protocol.media.image || ""}|${protocol.media.poster || ""}` : "",
-            (state.session && state.session.id) || "",
-            $("protocolGateBtn") ? ($("protocolGateBtn").dataset.busy || "") : "",
-            $("protocolPauseBtn") ? ($("protocolPauseBtn").dataset.busy || "") : "",
-            $("protocolNextBtn") ? ($("protocolNextBtn").dataset.busy || "") : "",
-            $("protocolExitBtn") ? ($("protocolExitBtn").dataset.busy || "") : "",
-        ].join("|");
-        if (renderCache.protocol !== protocolKey) {
-            renderCache.protocol = protocolKey;
-            renderProtocolContent(protocol);
+        renderProtocolChannels();
+        if (preflight) {
+            const sc = state.signalCheck || {};
+            const bad = Array.isArray(sc.bad_channels) ? sc.bad_channels : [];
+            const preflightKey = [
+                "preflight",
+                sc.status,
+                bad.join(","),
+                sc.timed_out ? "1" : "0",
+                sc.required_channels,
+                sc.channel_count,
+                Math.round(Number(sc.good_seconds || 0) * 10),
+                state.session ? state.session.id : "",
+            ].join("|");
+            if (renderCache.protocol !== preflightKey) {
+                renderCache.protocol = preflightKey;
+                renderProtocolPreflight(sc, bad);
+            }
         } else {
-            setProtocolMedia(protocol);
+            const protocolKey = [
+                protocol.stage_id,
+                protocol.state,
+                protocol.kind,
+                protocol.prompt,
+                protocol.segment_label,
+                protocol.stage_duration_s,
+                protocol.total_stages,
+                protocol.stage_index,
+                protocol.manual_gate ? "1" : "0",
+                protocol.button_label || "",
+                protocol.paused_by_user ? "1" : "0",
+                protocol.can_pause ? "1" : "0",
+                protocol.can_resume ? "1" : "0",
+                protocol.can_next ? "1" : "0",
+                protocol.can_exit ? "1" : "0",
+                protocol.media ? `${protocol.media.type || ""}|${protocol.media.src || ""}|${protocol.media.image || ""}|${protocol.media.poster || ""}` : "",
+                (state.session && state.session.id) || "",
+                $("protocolGateBtn") ? ($("protocolGateBtn").dataset.busy || "") : "",
+                $("protocolPauseBtn") ? ($("protocolPauseBtn").dataset.busy || "") : "",
+                $("protocolNextBtn") ? ($("protocolNextBtn").dataset.busy || "") : "",
+                $("protocolExitBtn") ? ($("protocolExitBtn").dataset.busy || "") : "",
+                $("protocolStartAnywayBtn") ? ($("protocolStartAnywayBtn").dataset.busy || "") : "",
+            ].join("|");
+            if (renderCache.protocol !== protocolKey) {
+                renderCache.protocol = protocolKey;
+                renderProtocolContent(protocol);
+            } else {
+                setProtocolMedia(protocol);
+            }
         }
         if (show && (
             protocolEeg.lastFetchAt === 0 ||
@@ -1935,6 +2084,48 @@
             fetchRecentEeg();
         }
         scheduleProtocolEegDraw();
+    }
+
+    function renderProtocolPreflight(sc, badChannels) {
+        const stage = $("protocolStage");
+        const bad = Array.isArray(badChannels) ? badChannels : [];
+        const valid = Number(sc.valid_channel_count || 0);
+        const total = Number(sc.channel_count || 4);
+        const required = Number(sc.required_good_seconds || 5);
+        const good = Number(sc.good_seconds || 0);
+        $("protocolKicker").textContent = "SIGNAL CHECK";
+        $("protocolStep").textContent = `Check electrodes · ${valid}/${total} channels clean · ${good.toFixed(1)} / ${required.toFixed(0)} s`;
+        $("protocolLabel").textContent = "PREFLIGHT";
+        $("protocolPrompt").textContent = bad.length
+            ? `ADJUST HEADSET\n${bad.join(" / ")} noisy`
+            : "SIGNAL CHECK\nWaiting for stable contact";
+        stage.classList.remove("has-media", "long-prompt", "driving-prompt", "completed-prompt");
+        stage.classList.add("buffer-prompt");
+        const subParts = [
+            `Keep still and adjust the headband until all ${total} channels are clean for ${required.toFixed(0)} s.`,
+        ];
+        if (sc.timed_out) {
+            subParts.push("Still waiting for a clean signal — check AF7/TP10 contact or use Start anyway.");
+        }
+        $("protocolSub").textContent = subParts.join(" ");
+        const mediaWrap = $("protocolMedia");
+        if (mediaWrap) mediaWrap.classList.add("hidden");
+        stopProtocolVideo();
+        const gateBtn = $("protocolGateBtn");
+        if (gateBtn) gateBtn.classList.add("hidden");
+        const completeActions = $("protocolCompleteActions");
+        if (completeActions) completeActions.classList.add("hidden");
+        const pauseBtn = $("protocolPauseBtn");
+        const nextBtn = $("protocolNextBtn");
+        const exitBtn = $("protocolExitBtn");
+        if (pauseBtn) pauseBtn.disabled = true;
+        if (nextBtn) nextBtn.disabled = true;
+        if (exitBtn) exitBtn.disabled = false;
+        const startAnyway = $("protocolStartAnywayBtn");
+        if (startAnyway) {
+            startAnyway.classList.remove("hidden");
+            if (startAnyway.dataset.busy !== "1") startAnyway.disabled = false;
+        }
     }
 
     function renderProtocolContent(protocol) {
@@ -1989,6 +2180,8 @@
 
         const complete = kind === "completion" || protocol.state === "completed";
         $("protocolCompleteActions").classList.toggle("hidden", !complete);
+        const startAnyway = $("protocolStartAnywayBtn");
+        if (startAnyway) startAnyway.classList.add("hidden");
         const sessionId = (state.session && state.session.id) || "";
         $("protocolDownloadBtn").disabled = !sessionId;
         $("protocolReviewBtn").disabled = !sessionId;
@@ -2013,6 +2206,20 @@
     }
 
     function updateProtocolTimer() {
+        if (signalCheckActive()) {
+            const sc = state.signalCheck || {};
+            const required = Math.max(1, Number(sc.required_good_seconds || 5));
+            const good = Number(sc.good_seconds || 0);
+            const width = sc.timed_out
+                ? "100%"
+                : `${Math.min(100, Math.max(0, Number(sc.progress_pct || 0)))}%`;
+            setProtocolTimerDisplay(
+                `${good.toFixed(1)} / ${required.toFixed(0)} s`,
+                width,
+                sc.timed_out ? "linear-gradient(90deg, #ffd166, #ff85a2)" : ""
+            );
+            return;
+        }
         const protocol = state.protocol;
         if (!protocol || !protocol.stage_id) return;
         if (protocol.state === "user_paused") {
@@ -2519,6 +2726,14 @@
     $("protocolNextBtn").addEventListener("click", () => {
         protocolControlAction("/api/protocol/next-stage", $("protocolNextBtn"));
     });
+    $("protocolStartAnywayBtn").addEventListener("click", () => {
+        protocolControlAction(
+            "/api/protocol/start-anyway",
+            $("protocolStartAnywayBtn"),
+            "The signal check has not passed. Start the protocol anyway and record an override marker?"
+        );
+    });
+
     $("protocolExitBtn").addEventListener("click", () => {
         protocolControlAction(
             "/api/protocol/exit",

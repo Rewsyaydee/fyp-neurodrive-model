@@ -186,6 +186,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(s01["conditions"]["CALM"], 360.0)
         self.assertEqual(s01["conditions"]["STRESS"], 360.0)
         self.assertTrue(s01["questionnaire_complete"])
+        self.assertEqual(s01["quality"]["valid_pct"], 100.0)
         self.assertIn("heavy_traffic", s01["tags"])
         self.assertTrue((self.data_dir / "metadata" / "session_manifest.csv").exists())
 
@@ -198,6 +199,32 @@ class CatalogTests(unittest.TestCase):
         payload["alias"] = "P02"  # used by S02 -> rejected
         _, errors = sc.save_labels("S01", payload, self.taxonomy, labels_dir=self.labels)
         self.assertTrue(any("already used" in error for error in errors))
+
+    def test_two_bad_channels_are_not_ready_even_with_high_average_score(self):
+        # Average score 75/100 with AF7 and TP10 bad must not count as clean data.
+        header = [
+            "sequence", "timestamp_lsl_s", "timestamp_iso", "delta", "theta", "alpha", "beta", "gamma",
+            "theta_beta_ratio", "alpha_sum_ratio", "high_freq_ratio", "anxiety", "anxiety_label",
+            "anxiety_method", "signal_quality", "bad_channels", "artifact_flag", "valid_channel_count",
+            "bad_reasons", "heart_rate", "heart_rate_available", "stream_name", "sample_rate", "channel_quality",
+        ]
+        rows = []
+        for index in range(900):
+            rows.append(
+                [
+                    index, f"{1000.0 + index:.3f}", "2026-01-01T10:00:00", 10, 20, 20, 30, 20,
+                    1.5, 0.2, 0.6, 50.0, "medium", "test", 75.0, "AF7;TP10", 1, 2,
+                    "AF7:amplitude; TP10:amplitude", 0, 0, "Muse-Test", 256.0, "{}",
+                ]
+            )
+        _write_csv(self.raw / "S01_features.csv", header, rows)
+        sc.save_labels("S01", self._labels_payload(), self.taxonomy, labels_dir=self.labels)
+        manifest = sc.build_manifest(data_dir=self.data_dir, write=False)
+        s01 = next(item for item in manifest["sessions"] if item["id"] == "S01")
+        self.assertEqual(s01["quality"]["valid_pct"], 0.0)
+        self.assertEqual(s01["status"], "needs_review")
+        codes = [flag["code"] for flag in s01["flags"]]
+        self.assertIn("low_quality", codes)
 
     def test_excluded_and_empty_status(self):
         payload = self._labels_payload()

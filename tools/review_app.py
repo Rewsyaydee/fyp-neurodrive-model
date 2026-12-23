@@ -163,12 +163,14 @@ def _compare_rows(manifest: Dict[str, Any]) -> List[Dict[str, Any]]:
             anxieties = [item["anxiety"] for item in inside if item.get("anxiety") is not None]
             qualities = [item["signal_quality"] for item in inside if item.get("signal_quality") is not None]
             good = sum(1 for value in qualities if value >= catalog.MIN_GOOD_FEATURE_PCT)
+            valid = sum(1 for item in inside if catalog._feature_is_valid(item))
             duration = sum(max(0.0, float(seg["end_lsl_s"]) - float(seg["start_lsl_s"])) for seg in cond_segments)
             key = condition.lower()
             row[f"{key}_duration_s"] = round(duration, 1)
             row[f"{key}_anxiety_mean"] = round(sum(anxieties) / len(anxieties), 1) if anxieties else None
             row[f"{key}_anxiety_max"] = round(max(anxieties), 1) if anxieties else None
             row[f"{key}_quality_good_pct"] = round(good / len(qualities) * 100.0, 1) if qualities else None
+            row[f"{key}_quality_valid_pct"] = round(valid / len(inside) * 100.0, 1) if inside else None
             q_scores = scores.get(timepoint, {}).get("instruments", {})
             stai = q_scores.get("stai6", {})
             sam = q_scores.get("sam", {})

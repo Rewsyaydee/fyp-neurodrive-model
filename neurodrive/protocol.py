@@ -105,6 +105,24 @@ def _validate_config(config: Dict[str, Any]) -> Dict[str, Any]:
     )
     configured.setdefault("video_muted", True)
     configured.setdefault("tts", {"enabled": True, "rate": 0, "volume": 100, "voice": ""})
+    signal_check = config.get("signal_check")
+    if not isinstance(signal_check, dict):
+        signal_check = {}
+    def _float_option(key: str, default: float) -> float:
+        try:
+            return max(0.0, float(signal_check.get(key, default)))
+        except (TypeError, ValueError):
+            return default
+    try:
+        min_valid_fraction = max(0.0, min(1.0, float(signal_check.get("min_valid_fraction", 1.0))))
+    except (TypeError, ValueError):
+        min_valid_fraction = 1.0
+    configured["signal_check"] = {
+        "enabled": bool(signal_check.get("enabled", True)),
+        "required_good_seconds": _float_option("required_good_seconds", 5.0),
+        "max_wait_seconds": _float_option("max_wait_seconds", 30.0),
+        "min_valid_fraction": min_valid_fraction,
+    }
     return configured
 
 
@@ -580,6 +598,7 @@ class ProtocolStateMachine:
                 "total_stages": self.config.get("total_stages", len(self.stages)),
                 "video_muted": bool(self.config.get("video_muted", True)),
                 "tts": copy.deepcopy(self.config.get("tts") or {}),
+                "signal_check": copy.deepcopy(self.config.get("signal_check") or {}),
                 "stages": [
                     {
                         "id": stage["id"],

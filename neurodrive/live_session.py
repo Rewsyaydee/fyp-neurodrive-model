@@ -30,8 +30,9 @@ import numpy as np
 
 from neurodrive.artifacts import ArtifactConfig, epoch_quality
 from neurodrive.audio import StageAudioPlayer
-from neurodrive.features import CHANNELS, FeatureConfig, extract_epoch_features
+from neurodrive.features import CHANNELS, FeatureConfig, apply_filters, extract_epoch_features
 from neurodrive.protocol import ProtocolError, ProtocolStateMachine, load_protocol_config
+from neurodrive.signal_gate import SignalGate
 from neurodrive.tts import SpeechQueue
 from utils.anxiety_calculator import calculate_anxiety_estimate
 
@@ -147,6 +148,9 @@ class _SessionFiles:
         "anxiety_method",
         "signal_quality",
         "bad_channels",
+        "artifact_flag",
+        "valid_channel_count",
+        "bad_reasons",
         "heart_rate",
         "heart_rate_available",
         "stream_name",
@@ -232,6 +236,9 @@ class _SessionFiles:
                     payload.get("anxiety_method", ""),
                     _float_text(payload.get("signal_quality")),
                     payload.get("bad_channels", ""),
+                    int(payload.get("artifact_flag", 0)),
+                    int(_finite(payload.get("valid_channel_count"), 0)),
+                    payload.get("bad_reasons", ""),
                     _float_text(payload.get("heart_rate")),
                     int(bool(payload.get("heart_rate_available", False))),
                     payload.get("stream_name", ""),
@@ -347,6 +354,15 @@ class LiveSessionManager:
         self._current_protocol_span: Optional[Dict[str, Any]] = None
         self._boundary_lsl_cache: Dict[float, float] = {}
         self._boundary_host_cache: Dict[float, str] = {}
+        signal_cfg = self._protocol_config.get("signal_check") or {}
+        self._signal_gate = SignalGate(
+            enabled=bool(signal_cfg.get("enabled", True)),
+            required_good_seconds=signal_cfg.get("required_good_seconds", 5.0),
+            max_wait_seconds=signal_cfg.get("max_wait_seconds", 30.0),
+            min_valid_fraction=signal_cfg.get("min_valid_fraction", 1.0),
+            channel_count=len(CHANNELS),
+        )
+        self._signal_gate_pending = False
         self._eeg_recent: Deque[Tuple[float, List[Optional[float]]]] = deque(maxlen=4096)
         self._eeg_pending: List[List[Any]] = []
         self._last_eeg_batch_emit = 0.0
@@ -455,6 +471,28 @@ class LiveSessionManager:
         self._protocol.exit(reason="exit")
         self._protocol_wake.set()
         self.end_session()
+        return self.get_state()
+
+    def override_signal_check(self) -> Dict[str, Any]:
+        """Start the protocol even if the preflight signal gate has not passed."""
+        with self._lock:
+            if not self._active:
+                raise SessionError("No active recording session.")
+            if self._protocol.snapshot().get("state") != "waiting_for_stream":
+                raise ProtocolError("Signal check is only available before the protocol starts.")
+            if not self._stream_connected:
+                raise ProtocolError("EEG stream is not connected yet.")
+            snapshot = self._signal_gate.override(time.monotonic())
+            self._signal_gate_pending = False
+            bad = list(snapshot.get("bad_channels") or [])
+            self._add_marker_locked(
+                "SIGNAL_CHECK_OVERRIDE",
+                label=",".join(bad) if bad else "manual override",
+            )
+            self._write_metadata_locked()
+        self._protocol.stream_connected()
+        self._protocol_wake.set()
+        self._emit_state(force=True)
         return self.get_state()
 
     def recent_eeg(self, seconds: float = EEG_RECENT_SECONDS) -> Dict[str, Any]:
@@ -824,6 +862,8 @@ class LiveSessionManager:
             self._eeg_recent.clear()
             self._eeg_pending = []
             self._last_eeg_batch_emit = 0.0
+            self._signal_gate.reset()
+            self._signal_gate_pending = False
             self._protocol.arm()
             self._ensure_marker_outlet_locked()
             self._add_marker_locked("SESSION_START", label="session")
@@ -867,6 +907,7 @@ class LiveSessionManager:
             self._stream_connected = False
             self._stream_status = "idle"
             self._stream_detail = "Session saved."
+            self._signal_gate_pending = False
             if self._files is not None:
                 self._files.flush()
                 self._write_metadata_locked()
@@ -876,6 +917,7 @@ class LiveSessionManager:
             self._protocol_thread = None
             self._buffer = []
             self._eeg_pending = []
+            self._write_labels_draft()
 
         try:
             if self._protocol.snapshot().get("state") == "completed":
@@ -892,6 +934,102 @@ class LiveSessionManager:
             pass
         self._emit_state(force=True)
         return self.get_state()
+
+    def _write_labels_draft(self) -> bool:
+        """Write an auto-segment label draft once, without overwriting labels."""
+        session_id = self._session_id
+        if not session_id:
+            return False
+        labels_dir = self._data_dir / "labels"
+        path = labels_dir / f"{session_id}.json"
+        if path.exists():
+            return False
+        segments: List[Dict[str, Any]] = []
+        for record in self._segments:
+            condition = str(record.get("condition") or "").strip().upper()
+            if condition not in ("CALM", "STRESS"):
+                continue
+            start = _finite(record.get("started_lsl"), 0.0)
+            end = _finite(record.get("ended_lsl"), 0.0)
+            if end - start <= 0.5:
+                continue
+            segments.append(
+                {
+                    "start_lsl_s": round(float(start), 6),
+                    "end_lsl_s": round(float(end), 6),
+                    "condition": condition,
+                    "tags": [],
+                    "feeling": "",
+                    "notes": "Draft from manual segment markers.",
+                    "source": "manual",
+                }
+            )
+        if not segments:
+            fallback_end = (
+                float(self._last_sample_lsl)
+                if self._last_sample_lsl is not None
+                else float(self._local_clock())
+            )
+            for span in self._protocol_spans:
+                stage_id = str(span.get("stage_id") or "").strip().upper()
+                if stage_id == "DRIVING_HIGH_TRAFFIC_RAIN":
+                    condition = "STRESS"
+                elif stage_id == "DRIVING_LOW_TRAFFIC_CLEAR":
+                    condition = "CALM"
+                else:
+                    continue
+                start = span.get("start_lsl")
+                if start is None:
+                    continue
+                end = span.get("end_lsl")
+                end_value = fallback_end if end is None else float(end)
+                if end_value - float(start) <= 0.5:
+                    continue
+                segments.append(
+                    {
+                        "start_lsl_s": round(float(start), 6),
+                        "end_lsl_s": round(float(end_value), 6),
+                        "condition": condition,
+                        "tags": [],
+                        "feeling": "",
+                        "notes": "Auto-draft from protocol driving markers; verify before export.",
+                        "source": "auto",
+                    }
+                )
+        if not segments:
+            return False
+        segments.sort(key=lambda item: item["start_lsl_s"])
+        for index, segment in enumerate(segments, start=1):
+            segment["id"] = f"draft-{index}"
+        order = ""
+        conditions = [str(item["condition"]) for item in segments]
+        if "CALM" in conditions and "STRESS" in conditions:
+            first_calm = conditions.index("CALM")
+            first_stress = conditions.index("STRESS")
+            order = "CALM_STRESS" if first_calm < first_stress else "STRESS_CALM"
+        payload = {
+            "schema_version": 1,
+            "session_id": session_id,
+            "condition_order": order,
+            "session_tags": [],
+            "include": True,
+            "exclude_reason": "",
+            "notes": (
+                "Auto-draft from recording markers; verify segments and complete "
+                "post-calm/post-stress STAI-6 + SAM in Review."
+            ),
+            "questionnaires": {},
+            "segments": segments,
+            "updated_at": _now_iso(),
+        }
+        try:
+            labels_dir.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
+            return True
+        except Exception:
+            return False
 
     def close(self) -> None:
         try:
@@ -1116,10 +1254,22 @@ class LiveSessionManager:
                     self._stream_status = "connected"
                     self._stream_detail = f"Recording {stream_name} at {sample_rate:.0f} Hz."
                     self._add_marker_locked("STREAM_CONNECTED", label=stream_name)
+                    gate_needed = bool(
+                        self._signal_gate.enabled
+                        and self._protocol.snapshot().get("state") == "waiting_for_stream"
+                    )
+                    self._signal_gate.reset(time.monotonic())
+                    self._signal_gate_pending = gate_needed
+                    if gate_needed:
+                        self._add_marker_locked(
+                            "SIGNAL_CHECK_STARTED",
+                            label="waiting for stable 4-channel contact",
+                        )
                     self._write_metadata_locked()
                 retrying = False
-                self._protocol.stream_connected()
-                self._protocol_wake.set()
+                if not gate_needed:
+                    self._protocol.stream_connected()
+                    self._protocol_wake.set()
 
                 self._emit_state(force=True)
                 inlet = pylsl.StreamInlet(stream_info, max_buflen=8, recover=True)
@@ -1131,6 +1281,12 @@ class LiveSessionManager:
                         self._stream_connected = False
                         self._stream_status = "reconnecting"
                         self._stream_detail = f"EEG stream lost: {exc}. Retrying..."
+                        if self._signal_gate_pending:
+                            self._signal_gate_pending = False
+                            self._add_marker_locked(
+                                "SIGNAL_CHECK_INTERRUPTED",
+                                label=str(exc)[:100],
+                            )
                         self._add_marker_locked("STREAM_LOST", label=str(exc)[:120])
                         self._write_metadata_locked()
                 self._protocol.stream_disconnected()
@@ -1249,21 +1405,31 @@ class LiveSessionManager:
             self._emit_eeg_chunk(eeg_payload)
 
     def _update_features(self) -> None:
+        pending_start = False
         with self._lock:
             if not self._active or not self._buffer:
                 return
-            epoch = np.asarray([list(buffer) for buffer in self._buffer], dtype=float)
-            if epoch.shape[1] < 32 or not np.all(np.isfinite(epoch)):
+            raw_epoch = np.asarray([list(buffer) for buffer in self._buffer], dtype=float)
+            if raw_epoch.shape[1] < 32 or not np.all(np.isfinite(raw_epoch)):
                 return
             sample_rate = self._sample_rate
             try:
+                filtered_epoch = apply_filters(
+                    raw_epoch, sample_rate, self._feature_config
+                )
                 features = extract_epoch_features(
-                    epoch,
+                    filtered_epoch,
                     sample_rate,
                     channel_names=CHANNELS,
                     config=self._feature_config,
+                    filtered=True,
                 )
-                quality = epoch_quality(epoch, CHANNELS, self._artifact_config)
+                quality = epoch_quality(
+                    filtered_epoch,
+                    CHANNELS,
+                    self._artifact_config,
+                    raw_epoch=raw_epoch,
+                )
             except Exception:
                 return
 
@@ -1307,7 +1473,11 @@ class LiveSessionManager:
                 "anxiety_method": estimate.method,
                 "signal_quality": float(quality.get("quality_score", 0.0)),
                 "bad_channels": ";".join(quality.get("bad_channels", [])),
+                "artifact_flag": int(quality.get("artifact_flag", 0)),
+                "valid_channel_count": int(quality.get("valid_channel_count", 0)),
+                "bad_reasons": "; ".join(quality.get("bad_reasons") or []),
                 "channel_quality": dict(quality.get("channel_quality", {})),
+                "channel_reasons": dict(quality.get("channel_reasons") or {}),
                 "heart_rate": 0.0,
                 "heart_rate_available": False,
                 "stream_name": self._stream_name,
@@ -1319,8 +1489,26 @@ class LiveSessionManager:
             files = self._files
             if files is not None:
                 files.write_feature(payload)
-            self._last_feature_monotonic = time.monotonic()
+            now = time.monotonic()
+            self._last_feature_monotonic = now
+            if self._signal_gate_pending:
+                gate_snapshot = self._signal_gate.update(quality, now)
+                if gate_snapshot.get("passed"):
+                    self._signal_gate_pending = False
+                    overridden = bool(gate_snapshot.get("overridden"))
+                    bad = ",".join(gate_snapshot.get("bad_channels") or [])
+                    marker = "SIGNAL_CHECK_OVERRIDE" if overridden else "SIGNAL_CHECK_PASSED"
+                    self._add_marker_locked(
+                        marker,
+                        label=bad if overridden and bad else "all channels clean",
+                    )
+                    self._write_metadata_locked()
+                    pending_start = True
 
+        if pending_start:
+            self._protocol.stream_connected()
+            self._protocol_wake.set()
+            self._emit_state(force=True)
         self._emit_metrics(payload)
         self._emit_state()
 
@@ -1518,6 +1706,7 @@ class LiveSessionManager:
                 "latest": dict(self._latest_payload) if self._latest_payload is not None else None,
                 "recent_markers": list(self._recent_markers)[-25:],
                 "protocol": self._protocol.snapshot(),
+                "signal_check": self._signal_gate.snapshot(),
             }
 
     def _duration_from_metadata(self) -> float:
@@ -1565,6 +1754,7 @@ class LiveSessionManager:
                 **self._protocol.snapshot(),
                 "transitions": list(self._protocol_transition_log),
             },
+            "signal_check": self._signal_gate.snapshot(),
             "files": self._paths.names() if self._paths is not None else {},
         }
 

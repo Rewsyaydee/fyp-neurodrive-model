@@ -129,6 +129,25 @@ class ArtifactTests(unittest.TestCase):
         self.assertEqual(record["bad_channel_count"], 0)
         self.assertTrue(record["usable"])
 
+    def test_raw_rail_is_caught_even_when_filtered_epoch_is_clean(self) -> None:
+        filtered = make_epoch()
+        raw = make_epoch()
+        raw[0] = 1450.0
+        record = epoch_quality(filtered, CHANNELS, ArtifactConfig(), raw_epoch=raw)
+        self.assertIn("AF7", record["bad_channels"])
+        self.assertIn("rail", record["channel_reasons"]["AF7"])
+        self.assertEqual(record["artifact_flag"], 1)
+        self.assertFalse(record["usable"])
+
+    def test_amplitude_check_uses_filtered_epoch(self) -> None:
+        raw = make_epoch() + 725.0  # OpenMuse unipolar offset
+        filtered = make_epoch()
+        filtered[3] = sine(500.0, 10.0)
+        record = epoch_quality(filtered, CHANNELS, ArtifactConfig(), raw_epoch=raw)
+        self.assertIn("TP10", record["bad_channels"])
+        self.assertIn("amplitude", record["channel_reasons"]["TP10"])
+        self.assertEqual(record["channel_reasons"].get("AF7", []), [])
+
 
 if __name__ == "__main__":
     unittest.main()

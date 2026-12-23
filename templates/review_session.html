@@ -54,6 +54,7 @@
     const indices = featureInRange(segment.start_rel, segment.end_rel);
     const anxieties = [];
     const qualities = [];
+    const validFlags = Array.isArray(detail.features.valid) ? detail.features.valid : null;
     indices.forEach((index) => {
       const a = detail.features.anxiety[index];
       const q = detail.features.quality[index];
@@ -61,8 +62,14 @@
       if (q !== null && q !== undefined && q !== "") qualities.push(Number(q));
     });
     const meanA = anxieties.length ? (anxieties.reduce((a, b) => a + b, 0) / anxieties.length) : null;
-    const good = qualities.filter((q) => q >= 70).length;
-    const goodPct = qualities.length ? Math.round(good / qualities.length * 100) : null;
+    let goodPct = null;
+    if (validFlags && indices.length) {
+      const valid = indices.filter((index) => Number(validFlags[index]) > 0).length;
+      goodPct = Math.round(valid / indices.length * 100);
+    } else {
+      const good = qualities.filter((q) => q >= 70).length;
+      goodPct = qualities.length ? Math.round(good / qualities.length * 100) : null;
+    }
     return {
       duration: Math.max(0, segment.end_rel - segment.start_rel),
       meanAnxiety: meanA,
@@ -73,7 +80,7 @@
   function statsText(stats) {
     const parts = [ND.fmtMMSS(stats.duration)];
     parts.push(stats.meanAnxiety === null ? "anxiety —" : "mean anxiety " + stats.meanAnxiety.toFixed(1));
-    parts.push(stats.goodPct === null ? "quality —" : "quality ≥70: " + stats.goodPct + "%");
+    parts.push(stats.goodPct === null ? "all 4 clean —" : "all 4 clean: " + stats.goodPct + "%");
     return parts.join(" · ");
   }
   function setSaveMessage(text, kind) {
@@ -103,12 +110,15 @@
     const s = detail.summary;
     const q = s.quality || {};
     const qualityText = (q.mean === null || q.mean === undefined) ? "—" : Number(q.mean).toFixed(0) + "/100";
-    const goodText = (q.good_pct === undefined || q.good_pct === null) ? "—" : Number(q.good_pct).toFixed(0) + "%";
+    const hasValid = q.valid_pct !== undefined && q.valid_pct !== null;
+    const cleanText = hasValid
+      ? Number(q.valid_pct).toFixed(0) + "%"
+      : ((q.good_pct === undefined || q.good_pct === null) ? "—" : Number(q.good_pct).toFixed(0) + "%");
     const conds = s.conditions || {};
     const condText = Object.keys(conds).filter((key) => conds[key] > 0).map((key) => condMeta(key).short + " " + ND.fmtMMSS(conds[key])).join(" · ") || "no segments";
     $("s-stats").innerHTML = [
       statCard("Duration", ND.fmtMMSS(s.duration_s), ND.fmtDuration(s.duration_s)),
-      statCard("EEG quality", qualityText, goodText + " of feature rows ≥70"),
+      statCard("EEG quality", qualityText, cleanText + " rows all 4 channels clean"),
       statCard("Feature rows", String((s.counts && s.counts.features) || 0), "live qEEG rows"),
       statCard("G29 telemetry", String((s.counts && s.counts.telemetry) || 0), s.availability.telemetry ? "rows logged" : "no telemetry file"),
       statCard("Driving events", String((s.counts && s.counts.events) || 0), "hard brake / steer / lift-off"),
@@ -297,6 +307,11 @@
       x: detail.features.t, y: detail.features.anxiety, type: "scatter", mode: "lines",
       name: "Anxiety (0-100)", line: { color: "#ff85a2", width: 2 }, yaxis: "y", xaxis: "x",
       hovertemplate: "Anxiety %{y:.1f}<extra></extra>"
+    });
+    traces.push({
+      x: detail.features.t, y: detail.features.valid.map((v) => (Number(v) > 0 ? 100 : 0)), type: "scatter", mode: "lines",
+      name: "All 4 channels clean", line: { color: "rgba(68,255,154,0.75)", width: 1.5 },
+      yaxis: "y2", xaxis: "x", hovertemplate: "All 4 clean %{y}%<extra></extra>"
     });
     traces.push({
       x: detail.features.t, y: detail.features.quality, type: "scatter", mode: "lines",

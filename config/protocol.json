@@ -308,5 +308,11 @@
   "audio": {
     "enabled": true,
     "volume": 0.85
+  },
+  "signal_check": {
+    "enabled": true,
+    "required_good_seconds": 5.0,
+    "max_wait_seconds": 30.0,
+    "min_valid_fraction": 1.0
   }
 }

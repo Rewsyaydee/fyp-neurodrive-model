@@ -56,8 +56,9 @@ Epoch extraction (`analysis/build_features.py`):
 - labels come from `data/labels/<session>.json` segments (fallback: markers)
 - 1-45 Hz band-pass, 50 Hz notch; trim 30 s at each segment end
 - 2-s epochs, 1-s step
-- artifact checks run on the **filtered** epoch: peak-to-peak > 100 µV,
-  SD < 0.5 µV, rail fraction > 5%, NaNs
+- artifact checks: peak-to-peak > 100 µV on the **filtered** epoch; rail
+  fraction > 5%, SD < 0.5 µV, and NaNs on the **raw** epoch (raw rail such as
+  1450 µV is not hidden by filtering)
 - 29 primary features: 20 relative band powers + 8 theta/beta & alpha/theta
   ratios + frontal alpha asymmetry (`faa`)
 - `label_2class` = CALM/STRESS; `label_3class` = CALM / STRESS_MODERATE (first

@@ -352,7 +352,17 @@ def load_features(session_id: str, raw_dir: Path = RAW_DIR) -> List[Dict[str, An
         timestamp = _num(row.get("timestamp_lsl_s"))
         if timestamp is None:
             continue
-        item = {"timestamp_lsl_s": timestamp, "anxiety_label": str(row.get("anxiety_label") or "")}
+        item = {
+            "timestamp_lsl_s": timestamp,
+            "anxiety_label": str(row.get("anxiety_label") or ""),
+            "bad_channels": str(row.get("bad_channels") or "").strip(),
+            "artifact_flag": _num(row.get("artifact_flag")),
+            "valid_channel_count": _num(row.get("valid_channel_count")),
+            "bad_reasons": str(row.get("bad_reasons") or "").strip(),
+            "artifact_known": bool(
+                "artifact_flag" in row or "bad_channels" in row
+            ),
+        }
         for field in numeric_fields:
             if field == "timestamp_lsl_s":
                 continue
@@ -360,6 +370,23 @@ def load_features(session_id: str, raw_dir: Path = RAW_DIR) -> List[Dict[str, An
         features.append(item)
     features.sort(key=lambda item: item["timestamp_lsl_s"])
     return features
+
+
+def _feature_is_valid(item: Dict[str, Any]) -> bool:
+    """Return True when live epoch quality had no bad channels."""
+    artifact = item.get("artifact_flag")
+    if artifact is not None:
+        try:
+            return float(artifact) < 0.5
+        except (TypeError, ValueError):
+            pass
+    if item.get("artifact_known"):
+        return not str(item.get("bad_channels") or "").strip()
+    quality = item.get("signal_quality")
+    try:
+        return quality is not None and float(quality) >= MIN_GOOD_FEATURE_PCT
+    except (TypeError, ValueError):
+        return False
 
 
 def load_game_events(session_id: str, raw_dir: Path = RAW_DIR) -> List[Dict[str, Any]]:
@@ -699,7 +726,16 @@ def _session_end_lsl(
 
 def _feature_quality(features: List[Dict[str, Any]]) -> Dict[str, Any]:
     if not features:
-        return {"rows": 0, "mean": None, "good_pct": 0.0, "anxiety_mean": None, "anxiety_max": None, "labels": {}}
+        return {
+            "rows": 0,
+            "mean": None,
+            "good_pct": 0.0,
+            "valid_pct": 0.0,
+            "valid_epochs": 0,
+            "anxiety_mean": None,
+            "anxiety_max": None,
+            "labels": {},
+        }
     qualities = [item["signal_quality"] for item in features if item.get("signal_quality") is not None]
     anxieties = [item["anxiety"] for item in features if item.get("anxiety") is not None]
     labels: Dict[str, int] = {}
@@ -707,10 +743,13 @@ def _feature_quality(features: List[Dict[str, Any]]) -> Dict[str, Any]:
         label = item.get("anxiety_label") or "unknown"
         labels[label] = labels.get(label, 0) + 1
     good = sum(1 for value in qualities if value >= MIN_GOOD_FEATURE_PCT)
+    valid = sum(1 for item in features if _feature_is_valid(item))
     return {
         "rows": len(features),
         "mean": round(sum(qualities) / len(qualities), 1) if qualities else None,
         "good_pct": round(good / len(qualities) * 100.0, 1) if qualities else 0.0,
+        "valid_pct": round(valid / len(features) * 100.0, 1) if features else 0.0,
+        "valid_epochs": valid,
         "anxiety_mean": round(sum(anxieties) / len(anxieties), 1) if anxieties else None,
         "anxiety_max": round(max(anxieties), 1) if anxieties else None,
         "labels": labels,
@@ -734,6 +773,7 @@ def _segment_stats(segment: Dict[str, Any], features: List[Dict[str, Any]], even
     anxieties = [item["anxiety"] for item in inside if item.get("anxiety") is not None]
     qualities = [item["signal_quality"] for item in inside if item.get("signal_quality") is not None]
     good = sum(1 for value in qualities if value >= MIN_GOOD_FEATURE_PCT)
+    valid = sum(1 for item in inside if _feature_is_valid(item))
     return {
         "duration_s": round(end - start, 1),
         "feature_rows": len(inside),
@@ -741,6 +781,7 @@ def _segment_stats(segment: Dict[str, Any], features: List[Dict[str, Any]], even
         "anxiety_max": round(max(anxieties), 1) if anxieties else None,
         "quality_mean": round(sum(qualities) / len(qualities), 1) if qualities else None,
         "quality_good_pct": round(good / len(qualities) * 100.0, 1) if qualities else 0.0,
+        "quality_valid_pct": round(valid / len(inside) * 100.0, 1) if inside else 0.0,
         "events": _events_between(events, start, end),
     }
 
@@ -931,8 +972,13 @@ def summarize_session(
         flag("unclosed_segment", f"{len(unclosed)} unclosed segment marker(s)", "warning")
     if not labeled:
         flag("no_labels", "No labelled segments yet", "warning")
-    if features and quality["good_pct"] < MIN_GOOD_FEATURE_PCT:
-        flag("low_quality", f"Only {quality['good_pct']:.0f}% of feature rows have quality >= 70", "warning")
+    if features and quality["valid_pct"] < MIN_GOOD_FEATURE_PCT:
+        flag(
+            "low_quality",
+            f"Only {quality['valid_pct']:.0f}% of feature rows had all 4 channels clean "
+            f"(mean score {quality['mean'] if quality['mean'] is not None else 0:.0f})",
+            "warning",
+        )
     if duration_s and duration_s < MIN_CONDITION_SECONDS:
         flag("short_session", f"Session is only {duration_s:.0f}s long", "warning")
     if labeled:
@@ -955,7 +1001,7 @@ def summarize_session(
         blocking = (
             calm_s < MIN_CONDITION_SECONDS
             or stress_s < MIN_CONDITION_SECONDS
-            or (quality["good_pct"] < MIN_GOOD_FEATURE_PCT)
+            or (quality["valid_pct"] < MIN_GOOD_FEATURE_PCT)
             or not q_complete["complete"]
             or bool(unclosed)
         )
@@ -992,6 +1038,8 @@ def summarize_session(
         "quality": {
             "mean": quality["mean"],
             "good_pct": quality["good_pct"],
+            "valid_pct": quality["valid_pct"],
+            "valid_epochs": quality["valid_epochs"],
             "anxiety_mean": quality["anxiety_mean"],
             "anxiety_max": quality["anxiety_max"],
         },
@@ -1060,6 +1108,7 @@ def build_manifest(
             "game_events",
             "mean_quality",
             "good_pct",
+            "valid_pct",
             "calm_s",
             "stress_s",
             "tags",
@@ -1085,6 +1134,7 @@ def build_manifest(
                         "game_events": int(item["availability"]["game_events"]),
                         "mean_quality": item["quality"]["mean"],
                         "good_pct": item["quality"]["good_pct"],
+                        "valid_pct": item["quality"]["valid_pct"],
                         "calm_s": item["conditions"].get("CALM", 0.0),
                         "stress_s": item["conditions"].get("STRESS", 0.0),
                         "tags": ";".join(item["tags"]),
@@ -1174,6 +1224,8 @@ def session_detail(
         "t": [round(item["timestamp_lsl_s"] - start_lsl, 3) for item in features],
         "anxiety": [item.get("anxiety") for item in features],
         "quality": [item.get("signal_quality") for item in features],
+        "valid": [1 if _feature_is_valid(item) else 0 for item in features],
+        "bad_channels": [item.get("bad_channels") or "" for item in features],
         "delta": [item.get("delta") for item in features],
         "theta": [item.get("theta") for item in features],
         "alpha": [item.get("alpha") for item in features],

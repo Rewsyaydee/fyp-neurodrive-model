@@ -31,6 +31,7 @@ CONNECTION_TIPS = [
     "In Device Manager > Bluetooth adapter > Power Management, turn off power saving.",
     "If drops continue, use a USB Bluetooth adapter or USB extension cable away from USB 3 ports.",
     "In the live dashboard, click 'Reconnect Muse' or restart START_NEURODRIVE.bat.",
+    "For noisy AF7/TP10: clean the skin, re-seat the headband, relax the jaw, and wait for all 4 channels OK.",
 ]
 
 
@@ -225,22 +226,71 @@ def main() -> int:
         print("Make sure OpenMuse is streaming EEG, not only PPG/IMU.")
 
     sample_count = None
+    channel_report: List[Tuple[str, Dict[str, Any]]] = []
     if test_seconds > 0 and eeg_candidates:
         best_index = eeg_candidates[0]["index"] - 1
         inlet = pylsl.StreamInlet(streams[best_index], max_buflen=8, recover=True)
         print(f"\nPulling samples for {test_seconds:.1f} s ...")
         count = 0
+        samples: List[List[float]] = []
         deadline = time.monotonic() + test_seconds
         while time.monotonic() < deadline:
             sample, _timestamp = inlet.pull_sample(timeout=0.25)
             if sample is not None:
                 count += 1
+                try:
+                    samples.append([float(value) for value in sample])
+                except (TypeError, ValueError):
+                    pass
         elapsed = max(1e-9, test_seconds)
         print(f"Received {count} samples (~{count / elapsed:.1f} Hz).")
         if count == 0:
             print("WARNING: no samples received. Check OpenMuse and Bluetooth.")
         sample_count = count
         inlet.close_stream()
+
+        # Per-channel contact diagnostics for the four Muse EEG channels.
+        best = eeg_candidates[0]
+        labels = [str(label).upper().replace("EEG_", "").strip() for label in best["labels"]]
+        if samples and labels:
+            print("\nPer-channel signal check (raw 0-1450 uV unipolar encoding):")
+            for target in ("AF7", "AF8", "TP9", "TP10"):
+                try:
+                    index = labels.index(target)
+                except ValueError:
+                    print(f"  {target:4s}: label not advertised")
+                    continue
+                values = [row[index] for row in samples if index < len(row)]
+                if not values:
+                    print(f"  {target:4s}: no samples")
+                    continue
+                mean = sum(values) / len(values)
+                variance = sum((value - mean) ** 2 for value in values) / len(values)
+                std = variance ** 0.5
+                p2p = max(values) - min(values)
+                zero_pct = sum(1 for value in values if abs(value) < 1e-6) / len(values) * 100.0
+                rail_pct = sum(1 for value in values if abs(abs(value) - 1450.0) <= 1e-6) / len(values) * 100.0
+                bad = std < 0.5 or p2p > 100.0 or zero_pct > 5.0 or rail_pct > 5.0
+                metrics = {
+                    "mean": round(mean, 1),
+                    "std": round(std, 1),
+                    "p2p": round(p2p, 1),
+                    "zero_pct": round(zero_pct, 1),
+                    "rail_pct": round(rail_pct, 1),
+                    "bad": bool(bad),
+                }
+                channel_report.append((target, metrics))
+                status_text = "BAD - re-seat electrode" if bad else "OK"
+                print(
+                    f"  {target:4s}: mean={metrics['mean']} std={metrics['std']} "
+                    f"p2p={metrics['p2p']} zero={metrics['zero_pct']}% rail={metrics['rail_pct']}% "
+                    f"-> {status_text}"
+                )
+            if any(metrics["bad"] for _name, metrics in channel_report):
+                print(
+                    "  Tip: clean AF7/TP10 skin, re-seat the headband, keep the jaw relaxed, "
+                    "and wait for all 4 channels to show OK before recording."
+                )
 
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
@@ -249,9 +299,12 @@ def main() -> int:
 
     print("\nDone.")
     if args.doctor:
-        healthy = bool(eeg_candidates) and (sample_count is None or sample_count > 0)
+        channel_bad = any(metrics["bad"] for _name, metrics in channel_report)
+        healthy = bool(eeg_candidates) and (sample_count is None or sample_count > 0) and not channel_bad
         if not healthy:
             print("\nDoctor result: NOT READY")
+            if channel_bad:
+                print("One or more EEG channels failed the contact check (see per-channel output above).")
             print_tips()
             return 2 if not eeg_candidates else 3
         print("\nDoctor result: READY (Muse headset and EEG stream look good).")

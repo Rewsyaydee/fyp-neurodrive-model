@@ -196,7 +196,8 @@
 
   function renderCard(session) {
     const quality = session.quality || {};
-    const goodPct = Number(quality.good_pct);
+    const hasValid = quality.valid_pct !== undefined && quality.valid_pct !== null;
+    const goodPct = Number(hasValid ? quality.valid_pct : quality.good_pct);
     const qualityText = Number.isFinite(goodPct) ? goodPct.toFixed(0) + "%" : "&mdash;";
     const meanText = (quality.mean === null || quality.mean === undefined) ? "&mdash;" : Number(quality.mean).toFixed(0);
     const actionLabel = session.status === "needs_labels" ? "Label session" : "Review";
@@ -206,7 +207,7 @@
         ND.statusPill(session.status, session.status_label) +
       '</div>' +
       '<div class="sc-meta">' + ND.escapeHtml(ND.fmtDate(session.started_at)) + ' &middot; <span class="mono">' + ND.fmtMMSS(session.duration_s) + '</span></div>' +
-      '<div class="sc-quality">' + ND.qualityBar(goodPct) + '<b>' + qualityText + '</b><span class="dim">good &ge;70 &middot; mean ' + meanText + '</span></div>' +
+      '<div class="sc-quality">' + ND.qualityBar(goodPct) + '<b>' + qualityText + '</b><span class="dim">all 4 clean &middot; mean ' + meanText + '</span></div>' +
       '<div class="sc-line"><span class="sc-k">Conditions</span>' + conditionsHtml(session) + '</div>' +
       '<div class="sc-line"><span class="sc-k">Tags</span>' + tagsHtml(session) + '</div>' +
       '<div class="sc-foot">' +
@@ -259,7 +260,8 @@
     }
     const rows = filtered.map((session) => {
       const quality = session.quality || {};
-      const goodPct = Number(quality.good_pct);
+      const hasValid = quality.valid_pct !== undefined && quality.valid_pct !== null;
+      const goodPct = Number(hasValid ? quality.valid_pct : quality.good_pct);
       const qualityText = Number.isFinite(goodPct) ? goodPct.toFixed(0) + "%" : "&mdash;";
       const meanText = (quality.mean === null || quality.mean === undefined) ? "&mdash;" : Number(quality.mean).toFixed(0);
       const actionLabel = session.status === "needs_labels" ? "Label" : "Review";
@@ -268,7 +270,7 @@
           '<div class="dim tiny">' + ND.escapeHtml(ND.fmtDate(session.started_at)) + '</div></td>' +
         '<td>' + ND.statusPill(session.status, session.status_label) + '</td>' +
         '<td class="num mono">' + ND.fmtMMSS(session.duration_s) + '</td>' +
-        '<td><div style="display:flex; align-items:center; gap:6px;">' + ND.qualityBar(goodPct) + '<span class="mono small">' + qualityText + '</span></div><div class="dim tiny">mean ' + meanText + '</div></td>' +
+        '<td><div style="display:flex; align-items:center; gap:6px;">' + ND.qualityBar(goodPct) + '<span class="mono small">' + qualityText + '</span></div><div class="dim tiny">all 4 clean &middot; mean ' + meanText + '</div></td>' +
         '<td>' + conditionsHtml(session) + '</td>' +
         '<td>' + tagsHtml(session) + '</td>' +
         '<td>' + availabilityChips(session) + '</td>' +

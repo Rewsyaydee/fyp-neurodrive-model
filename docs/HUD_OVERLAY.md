@@ -199,6 +199,7 @@ game (default 900).
 | Overlay covers the speedometer | Change the participant anchor/margin in `config/hud.json` |
 | Blank HUD page | Check the server is running; the overlay retries every 2 s |
 | Protocol prompt banner missing | The compact top-center stage banner uses the same `screen_index` as the HUD in `config/hud.json`; keep the game in borderless-windowed mode. The dashboard tab shows the full dark prompt + video. See `docs/PROTOCOL.md` |
+| Stuck on SIGNAL CHECK | All four channels must be clean for 5 s before auto-start. Re-seat AF7/TP10, clean skin, relax jaw, or run `tools/check_muse_athena.py --doctor`; use **Start anyway** in the dashboard to override (logs `SIGNAL_CHECK_OVERRIDE`) |
 | No TTS voice | Check `tts` in `config/protocol.json`, that `NEURODRIVE_TTS` is not `0`, and that the `static/protocol/tts/*.wav` cue files exist. Missing/unplayable cues fall back to Windows SAPI, so check Windows System.Speech voices too. Regenerate cues with `tools/generate_tts_assets.py` |
 | No video sound | Original stereo audio is played by the server-side stage audio player (`audio` config; `NEURODRIVE_AUDIO=0` disables it). Video elements are intentionally muted to avoid double/blocked autoplay audio |
 | Protocol controls missing or stuck HUD | The floating Pause/Play, Next Stage, Hide HUD, Exit bar is part of `tools/hud_overlay.py`; use **Hide HUD** or press `Esc` while it is focused, or toggle with `Ctrl+Alt+3`. Check `protocol_controls.enabled` in `config/hud.json` |

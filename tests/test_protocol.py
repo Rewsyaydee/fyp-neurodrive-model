@@ -223,6 +223,9 @@ class ProtocolConfigTests(unittest.TestCase):
             self.assertTrue(media["audio"].endswith(f"/{stage_id.lower()}.ogg"))
         self.assertTrue(config["audio"]["enabled"])
         self.assertGreater(float(config["audio"]["volume"]), 0)
+        self.assertTrue(config["signal_check"]["enabled"])
+        self.assertEqual(config["signal_check"]["required_good_seconds"], 5.0)
+        self.assertEqual(config["signal_check"]["min_valid_fraction"], 1.0)
         self.assertFalse(any(stage["id"] == "STROOP" for stage in stages))
 
     def test_config_snapshot_is_public(self) -> None:

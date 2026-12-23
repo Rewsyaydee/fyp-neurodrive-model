@@ -155,7 +155,7 @@
 (function () {
     "use strict";
     const $ = (id) => document.getElementById(id);
-    const state = { protocol: null, syncedAt: 0, enabled: true, pollTimer: null };
+    const state = { protocol: null, syncedAt: 0, enabled: true, pollTimer: null, signalCheck: null, latestBad: [], latestValid: null };
     const rendered = { mode: "", step: "", chip: "", prompt: "", sub: "", timer: "", width: "" };
 
     function clock(seconds) {
@@ -179,8 +179,18 @@
         render();
     };
 
+    function preflightActive() {
+        const sc = state.signalCheck;
+        const protocol = state.protocol;
+        return Boolean(
+            state.enabled && sc && sc.enabled && sc.started === true && !sc.passed &&
+            protocol && protocol.enabled && protocol.state === "waiting_for_stream"
+        );
+    }
+
     function computeMode(protocol) {
         if (!state.enabled) return "hidden";
+        if (preflightActive()) return "banner";
         if (!protocol || !protocol.enabled || !protocol.stage_id) return "hidden";
         if (!["running", "user_paused", "paused"].includes(protocol.state)) return "hidden";
         return "banner";
@@ -199,20 +209,40 @@
             }
         }
         if (mode === "hidden") return;
-        const kind = protocol.kind || "";
-        const step = Number(protocol.stage_index) > 0
+        if (preflightActive()) {
+            const sc = state.signalCheck || {};
+            const bad = Array.isArray(sc.bad_channels) ? sc.bad_channels : [];
+            const required = Number(sc.required_good_seconds || 5);
+            const step = "SIGNAL CHECK";
+            const chip = "PREFLIGHT";
+            const prompt = bad.length
+                ? `ADJUST HEADSET\n${bad.join(" / ")} noisy`
+                : "SIGNAL CHECK\nWaiting for stable contact";
+            const sub = `Keep still and adjust the headband until all ${Number(sc.channel_count || 4)} channels are clean for ${required.toFixed(0)} s.`;
+            if (rendered.step !== step) { rendered.step = step; setText("stageStep", step); }
+            if (rendered.chip !== chip) { rendered.chip = chip; setText("stageChip", chip); }
+            if (rendered.prompt !== prompt) { rendered.prompt = prompt; setText("prompt", prompt); }
+            if (rendered.sub !== sub) { rendered.sub = sub; setText("sub", sub); }
+            setClass(document.body, "long-prompt", false);
+            setClass(document.body, "driving-prompt", false);
+            setClass(document.body, "buffer-prompt", true);
+            updateTimer();
+            return;
+        }
+        const kind = (protocol && protocol.kind) || "";
+        const step = protocol && Number(protocol.stage_index) > 0
             ? `STAGE ${protocol.stage_index} / ${protocol.total_stages || 23}`
             : "SIGNAL CHECK";
         if (rendered.step !== step) {
             rendered.step = step;
             setText("stageStep", step);
         }
-        const chip = protocol.segment_label || "";
+        const chip = (protocol && protocol.segment_label) || "";
         if (rendered.chip !== chip) {
             rendered.chip = chip;
             setText("stageChip", chip);
         }
-        const prompt = protocol.prompt || "";
+        const prompt = (protocol && protocol.prompt) || "";
         if (rendered.prompt !== prompt) {
             rendered.prompt = prompt;
             setText("prompt", prompt);
@@ -221,16 +251,19 @@
         setClass(document.body, "driving-prompt", kind === "driving");
         setClass(document.body, "buffer-prompt", kind === "buffer" || kind === "inter_stage_buffer");
         let sub = "";
-        if (protocol.state === "user_paused") {
+        if (protocol && protocol.state === "user_paused") {
             sub = "Paused — press Play to resume. Timer and video are frozen.";
-        } else if (protocol.state === "paused") {
+        } else if (protocol && protocol.state === "paused") {
             sub = "Configure the simulator, then click Start Scenario in the dashboard or control bar.";
-        } else if (protocol.state === "running") {
+        } else if (protocol && protocol.state === "running") {
             sub = kind === "driving"
                 ? "Scenario running automatically."
                 : (kind === "inter_stage_buffer"
                     ? "Ten-second buffer. Please remain still."
                     : "Stage running automatically.");
+        }
+        if (state.latestBad.length && sub) {
+            sub += ` Signal warning: ${state.latestBad.join(", ")}.`;
         }
         if (rendered.sub !== sub) {
             rendered.sub = sub;
@@ -241,13 +274,22 @@
 
     function updateTimer() {
         const protocol = state.protocol;
-        if (rendered.mode !== "banner" || !protocol) return;
+        if (rendered.mode !== "banner") return;
         const timer = $("timer");
         const fill = $("progress");
         if (!timer || !fill) return;
         let timerText = "--:--";
         let width = "0%";
-        if (protocol.state === "paused") {
+        if (preflightActive()) {
+            const sc = state.signalCheck || {};
+            const required = Math.max(1, Number(sc.required_good_seconds || 5));
+            const good = Number(sc.good_seconds || 0);
+            timerText = good.toFixed(1) + "/" + required.toFixed(0) + "s";
+            width = `${Math.min(100, Math.max(0, Number(sc.progress_pct || 0)))}%`;
+        } else if (!protocol) {
+            timerText = "--:--";
+            width = "0%";
+        } else if (protocol.state === "paused") {
             timerText = "PAUSED";
             width = "100%";
         } else if (protocol.state === "user_paused") {
@@ -275,8 +317,20 @@
         }
     }
 
-    function applyProtocol(protocol) {
-        state.protocol = protocol || null;
+    function applyState(data) {
+        if (!data) return;
+        if (data.protocol !== undefined) state.protocol = data.protocol || null;
+        if (data.signal_check !== undefined) state.signalCheck = data.signal_check || null;
+        if (data.latest !== undefined) {
+            const payload = data.latest || {};
+            if (payload.bad_channels !== undefined && payload.bad_channels !== null) {
+                state.latestBad = String(payload.bad_channels).split(";").map(function (name) { return name.trim(); }).filter(Boolean);
+            } else {
+                state.latestBad = [];
+            }
+            const valid = Number(payload.valid_channel_count);
+            state.latestValid = Number.isFinite(valid) ? valid : null;
+        }
         state.syncedAt = performance.now();
         render();
     }
@@ -286,7 +340,7 @@
             const res = await fetch("/api/state", { cache: "no-store" });
             if (!res.ok) return;
             const data = await res.json();
-            applyProtocol(data.protocol || null);
+            applyState(data);
         } catch (error) { /* server restarting */ }
     }
 
@@ -319,7 +373,7 @@
                 startPolling();
             });
             socket.on("state_update", function (data) {
-                if (data && data.protocol) applyProtocol(data.protocol);
+                if (data) applyState(data);
             });
             poll();
         } catch (error) {

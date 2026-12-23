@@ -280,6 +280,19 @@ def protocol_start_scenario():
         return _error(str(exc), 500)
 
 
+@app.route("/api/protocol/start-anyway", methods=["POST"])
+def protocol_start_anyway():
+    """Override the preflight signal gate and start the protocol."""
+    try:
+        return jsonify(_manager().override_signal_check())
+    except ProtocolError as exc:
+        return _error(str(exc), 409)
+    except SessionError as exc:
+        return _error(str(exc), 409)
+    except Exception as exc:
+        return _error(str(exc), 500)
+
+
 @app.route("/api/protocol/pause", methods=["POST"])
 def protocol_pause():
     try:

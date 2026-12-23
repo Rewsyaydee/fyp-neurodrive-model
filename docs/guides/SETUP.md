@@ -131,14 +131,21 @@ NeuroDrive** to save and stop the dashboard, HUD, G29 bridge, and OpenMuse. The
 game stays open.
 
 The live dashboard opens automatically once the Muse stream connects and starts
-the semi-autonomous protocol (10 s `CONNECTED_BUFFER`, 60 s eye baselines,
-auto-advancing emotion videos with original audio, a spoken 10 s
-`INTER_STAGE_BUFFER` after every timed stage, manual **Start Scenario 1/2**
-gates, then automatic `THANK YOU` save). The dark view stays inside the browser
-tab; the in-game HUD remains a compact overlay with Hide HUD/Esc dismissal.
-Every raw EEG row carries `segment_label` and `stage_index`; all
-timings/prompts are in `config/protocol.json`. See
+the semi-autonomous protocol (a 5 s clean-signal preflight check, 10 s
+`CONNECTED_BUFFER`, 60 s eye baselines, auto-advancing emotion videos with
+original audio, a spoken 10 s `INTER_STAGE_BUFFER` after every timed stage,
+manual **Start Scenario 1/2** gates, then automatic `THANK YOU` save). The dark
+view stays inside the browser tab; the in-game HUD remains a compact overlay
+with Hide HUD/Esc dismissal. Every raw EEG row carries `segment_label` and
+`stage_index`; all timings/prompts are in `config/protocol.json`. See
 [`../PROTOCOL.md`](../PROTOCOL.md).
+
+Before recording, check the dashboard **Signal health** or run
+`tools/check_muse_athena.py --doctor`: all four channels (AF7, AF8, TP9, TP10)
+should be clean. The protocol will wait at `SIGNAL CHECK` until all channels
+are clean for 5 s; clean/re-seat AF7 and TP10 if noisy, or use **Start anyway**
+(logs an override). Ending a session now also saves a draft label JSON when
+none exists; complete the post-calm/post-stress STAI-6 + SAM in Review.
 
 Click **Details** in the top bar (or **Simple view** to return) to show the full
 detailed panels and tables; the choice is remembered in the browser.

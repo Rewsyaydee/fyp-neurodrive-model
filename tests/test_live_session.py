@@ -10,9 +10,13 @@ import csv
 import io
 import json
 import tempfile
+import time
 import unittest
 import zipfile
+from collections import deque
 from pathlib import Path
+
+import numpy as np
 
 import neurodrive.live_session as live
 from neurodrive.live_session import LiveSessionManager, SessionError
@@ -128,6 +132,112 @@ class LiveSessionTests(unittest.TestCase):
         self.manager.shutdown()
         self.assertEqual(called, [True])
         self.assertFalse(self.manager.active)
+
+    def _fill_clean_epoch(self, manager: LiveSessionManager, noisy: bool = False) -> None:
+        fs = 256.0
+        count = int(fs * 2.0)
+        t = np.arange(count) / fs
+        channels = [
+            10.0 * np.sin(2.0 * np.pi * 10.0 * t + phase)
+            for phase in (0.0, 0.5, 1.0, 1.5)
+        ]
+        if noisy:
+            channels[0] = 300.0 * np.sin(2.0 * np.pi * 10.0 * t)
+        with manager._lock:
+            manager._sample_rate = fs
+            manager._buffer = [deque(values.tolist(), maxlen=count) for values in channels]
+            manager._last_sample_lsl = 1000.0
+        manager._update_features()
+
+    def test_live_feature_row_records_clean_and_artifact_fields(self) -> None:
+        self.manager.start_session("CLEAN01")
+        self._fill_clean_epoch(self.manager, noisy=False)
+        self.manager.end_session()
+        with (self.data_dir / "raw" / "CLEAN01_features.csv").open("r", encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["artifact_flag"], "0")
+        self.assertEqual(rows[0]["valid_channel_count"], "4")
+        self.assertEqual(rows[0]["bad_channels"], "")
+        self.assertGreaterEqual(float(rows[0]["signal_quality"]), 90.0)
+
+        self.manager.start_session("NOISY01")
+        self._fill_clean_epoch(self.manager, noisy=True)
+        self.manager.end_session()
+        with (self.data_dir / "raw" / "NOISY01_features.csv").open("r", encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
+        self.assertEqual(rows[0]["artifact_flag"], "1")
+        self.assertEqual(rows[0]["valid_channel_count"], "3")
+        self.assertIn("AF7", rows[0]["bad_channels"])
+        self.assertIn("amplitude", rows[0]["bad_reasons"])
+
+    def test_end_session_writes_label_draft_without_overwriting(self) -> None:
+        self.manager.start_session("DRAFT01")
+        self.manager.start_segment("CALM")
+        self.manager.end_segment()
+        with self.manager._lock:
+            self.manager._segments[-1]["ended_lsl"] = (
+                float(self.manager._segments[-1]["started_lsl"]) + 60.0
+            )
+        self.manager.end_session()
+        draft_path = self.data_dir / "labels" / "DRAFT01.json"
+        self.assertTrue(draft_path.exists())
+        draft = json.loads(draft_path.read_text(encoding="utf-8"))
+        self.assertEqual(draft["schema_version"], 1)
+        self.assertEqual(draft["questionnaires"], {})
+        self.assertEqual([seg["condition"] for seg in draft["segments"]], ["CALM"])
+        self.assertIn("Auto-draft", draft["notes"])
+
+        existing = self.data_dir / "labels" / "DRAFT02.json"
+        existing.parent.mkdir(parents=True, exist_ok=True)
+        existing.write_text('{"manual": true}', encoding="utf-8")
+        self.manager.start_session("DRAFT02")
+        self.manager.start_segment("CALM")
+        self.manager.end_segment()
+        with self.manager._lock:
+            self.manager._segments[-1]["ended_lsl"] = (
+                float(self.manager._segments[-1]["started_lsl"]) + 60.0
+            )
+        self.manager.end_session()
+        self.assertEqual(existing.read_text(encoding="utf-8"), '{"manual": true}')
+
+    def test_override_signal_check_starts_protocol_and_logs_marker(self) -> None:
+        self.manager.start_session("OVERRIDE01")
+        time.sleep(0.05)
+        with self.manager._lock:
+            self.manager._stream_connected = True
+            self.manager._stream_status = "connected"
+            self.manager._signal_gate_pending = True
+        state = self.manager.override_signal_check()
+        self.assertTrue(state["signal_check"]["overridden"])
+        self.assertTrue(state["signal_check"]["passed"])
+        self.assertEqual(state["protocol"]["state"], "running")
+        self.assertEqual(state["protocol"]["stage_id"], "CONNECTED_BUFFER")
+        with (self.data_dir / "raw" / "OVERRIDE01_markers.csv").open("r", encoding="utf-8") as handle:
+            markers = [row["marker"] for row in csv.DictReader(handle)]
+        self.assertIn("SIGNAL_CHECK_OVERRIDE", markers)
+        self.assertIn("PROTOCOL_CONNECTED_BUFFER_START", markers)
+
+    def test_clean_signal_auto_passes_gate_and_starts_protocol(self) -> None:
+        self.manager.start_session("GATE01")
+        time.sleep(0.05)
+        with self.manager._lock:
+            self.manager._stream_connected = True
+            self.manager._stream_status = "connected"
+            self.manager._signal_gate_pending = True
+            self.manager._signal_gate.reset(time.monotonic())
+            self.manager._signal_gate.good_seconds = 4.8
+            self.manager._signal_gate.last_update_at = time.monotonic() - 0.3
+        self._fill_clean_epoch(self.manager, noisy=False)
+        state = self.manager.get_state()
+        self.assertTrue(state["signal_check"]["passed"])
+        self.assertEqual(state["signal_check"]["status"], "ready")
+        self.assertEqual(state["protocol"]["state"], "running")
+        self.assertEqual(state["protocol"]["stage_id"], "CONNECTED_BUFFER")
+        with (self.data_dir / "raw" / "GATE01_markers.csv").open("r", encoding="utf-8") as handle:
+            markers = [row["marker"] for row in csv.DictReader(handle)]
+        self.assertIn("SIGNAL_CHECK_PASSED", markers)
+        self.assertIn("PROTOCOL_CONNECTED_BUFFER_START", markers)
 
 
 if __name__ == "__main__":

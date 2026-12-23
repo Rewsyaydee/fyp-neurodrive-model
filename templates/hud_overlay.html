@@ -661,7 +661,15 @@
         $("pLabel").textContent = score === null ? "Awaiting signal" : String(label).charAt(0).toUpperCase() + String(label).slice(1);
         $("pRing").style.strokeDashoffset = String(CIRCUMFERENCE * (1 - pct / 100));
         $("pTbr").textContent = fmt(data && data.theta_beta_ratio, 2);
-        $("pQuality").textContent = (data && num(data.signal_quality) !== null) ? fmt(data.signal_quality, 0) + "/100" : "--";
+        const badField = (data && data.bad_channels !== undefined && data.bad_channels !== null)
+            ? String(data.bad_channels).split(";").map(function (name) { return name.trim(); }).filter(Boolean)
+            : [];
+        const badKnown = Boolean(data && data.bad_channels !== undefined && data.bad_channels !== null);
+        let validCount = num(data && data.valid_channel_count);
+        if (validCount === null && badKnown) validCount = Math.max(0, 4 - badField.length);
+        $("pQuality").textContent = validCount !== null
+            ? validCount + "/4 OK"
+            : ((data && num(data.signal_quality) !== null) ? fmt(data.signal_quality, 0) + "/100" : "--");
 
         // Researcher
         setLevel($("rGauge"), level);
@@ -683,13 +691,33 @@
         $("sTbr").textContent = fmt(data && data.theta_beta_ratio, 2);
         $("sAlpha").textContent = fmt(data && data.alpha_sum_ratio, 3);
         $("sFast").textContent = fmt(data && data.high_freq_ratio, 2);
-        $("sQuality").textContent = (data && num(data.signal_quality) !== null) ? fmt(data.signal_quality, 0) : "--";
+        $("sQuality").textContent = validCount !== null
+            ? validCount + "/4 OK"
+            : ((data && num(data.signal_quality) !== null) ? fmt(data.signal_quality, 0) : "--");
+
+        const signalCheck = state.full && state.full.signal_check;
+        let hintText = "Muse EEG \u00b7 qEEG estimate";
+        if (badField.length) {
+            hintText = "Signal warning: " + badField.join(", ") + " \u2014 adjust headset";
+        } else if (signalCheck && signalCheck.enabled && signalCheck.started === true && !signalCheck.passed) {
+            hintText = "Signal check " + Number(signalCheck.good_seconds || 0).toFixed(1) + "/" +
+                Number(signalCheck.required_good_seconds || 0).toFixed(0) + " s";
+        }
+        $("pHint").textContent = hintText;
 
         const channelQuality = (data && data.channel_quality) || {};
         ["AF7", "AF8", "TP9", "TP10"].forEach(function (channel) {
             const el = $("ch" + channel);
             const value = num(channelQuality[channel]);
-            if (value === null) {
+            if (badKnown) {
+                if (badField.indexOf(channel) >= 0) {
+                    el.textContent = "BAD";
+                    el.className = "state bad";
+                } else {
+                    el.textContent = "OK";
+                    el.className = "state ok";
+                }
+            } else if (value === null) {
                 el.textContent = "N/A";
                 el.className = "state bad";
             } else if (value >= 70) {

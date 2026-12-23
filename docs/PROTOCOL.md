@@ -11,11 +11,13 @@ from one central config file: `config/protocol.json`.
 1. Start `START_NEURODRIVE.bat` and choose Muse S Athena (OpenMuse).
 2. The launcher waits for the headset, starts the recording session, and opens
    the live dashboard automatically when the EEG stream connects.
-3. On first live EEG samples the protocol enters `CONNECTED_BUFFER` (10 s).
-   Every CSV row during this window is tagged `CONNECTED_BUFFER` (stage 0).
-   If the stream drops before the 10 s finishes, the buffer restarts on
-   reconnection.
-4. After the buffer, Stage 1 starts automatically. Every timed stage is followed
+3. A **preflight signal check** runs first: wait for 5 continuous seconds
+   with all four channels clean (override only with **Start anyway**).
+4. On first clean live EEG samples the protocol enters `CONNECTED_BUFFER`
+   (10 s). Every CSV row during this window is tagged `CONNECTED_BUFFER`
+   (stage 0). If the stream drops before the 10 s finishes, the buffer restarts
+   on reconnection.
+5. After the buffer, Stage 1 starts automatically. Every timed stage is followed
    by a 10-second spoken buffer before the next stage begins; no clicks are
    needed until the two simulator setup pauses.
 
@@ -222,6 +224,8 @@ with the already-installed pygame mixer.
 ## API additions
 
 - `GET /api/protocol/config` — public protocol config used by UI preloading.
+- `POST /api/protocol/start-anyway` — override the preflight signal gate and
+  start the protocol; logs `SIGNAL_CHECK_OVERRIDE` with the bad channels.
 - `POST /api/protocol/start-scenario` — body `{"gate": "SIMULATOR_SETUP_1"}`
   or `"SIMULATOR_SETUP_2"`; rejected with 409 outside the matching pause.
 - `POST /api/protocol/pause` / `POST /api/protocol/resume` — freeze/resume a
@@ -232,4 +236,29 @@ with the already-installed pygame mixer.
 - `GET /api/eeg/recent?seconds=10` — recent raw samples for initial EEG graph
   load (live streaming uses Socket.IO `eeg_chunk` events).
 - `/api/state` now includes a `protocol` snapshot (state, stage id/index,
-  segment label, prompt, remaining/elapsed seconds, media, manual gate info).
+  segment label, prompt, remaining/elapsed seconds, media, manual gate info)
+  and a `signal_check` snapshot (status, good seconds, bad channels, override).
+
+## Preflight signal check and data quality
+
+- Config lives in `config/protocol.json` under `signal_check` (`enabled`,
+  `required_good_seconds`, `max_wait_seconds`, `min_valid_fraction`).
+- While waiting, the session records the EEG stream but keeps the protocol in
+  `waiting_for_stream`; the dashboard, HUD, and stage banner show
+  `SIGNAL CHECK` and the bad channel names. It never auto-starts on timeout;
+  a researcher can use **Start anyway** to override and log
+  `SIGNAL_CHECK_OVERRIDE`.
+- Markers: `SIGNAL_CHECK_STARTED`, `SIGNAL_CHECK_PASSED`,
+  `SIGNAL_CHECK_OVERRIDE`, `SIGNAL_CHECK_INTERRUPTED`.
+- Live quality checks now mirror the offline rules: raw rail/flat/NaN checks
+  plus filtered 100 µV peak-to-peak amplitude. Feature rows write
+  `artifact_flag`, `valid_channel_count`, `bad_reasons`, and
+  `channel_quality`; Review readiness uses the percentage of rows with **all
+  four channels clean** (`valid_pct ≥ 70%`).
+- OpenMuse raw EEG uses a 0–1450 µV unipolar encoding with ~725 µV midpoint;
+  the EEG graph/filter removes this offset and raw CSV values are kept
+  unmodified. Check contact before each session with
+  `tools/check_muse_athena.py --doctor`.
+- When a session ends, a draft `data/labels/<session>.json` is saved from
+  manual or protocol driving markers if no labels file exists (never
+  overwritten). Questionnaires remain empty until completed in Review.

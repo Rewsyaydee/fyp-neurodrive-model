@@ -125,14 +125,16 @@ are always recomputed from raw responses.
 | `empty` | No EEG samples and no feature rows |
 | `incomplete` | Session still marked active or never closed normally |
 | `needs_labels` | No saved segments |
-| `needs_review` | Segments saved but a blocking flag remains (CALM/STRESS < 5 min, quality < 70%, required questionnaire missing, unclosed segment marker) |
+| `needs_review` | Segments saved but a blocking flag remains (CALM/STRESS < 5 min, fewer than 70% all-4-channels-clean feature rows, required questionnaire missing, unclosed segment marker) |
 | `ready` | Meets all pre-registered checks; eligible for export |
 | `excluded` | Researcher unchecked "Include in study" with a reason |
 
 Flags are additive: no telemetry, no game events, unclosed markers, low quality
-(< 70% of live feature rows with quality >= 70), short session, short calm/stress,
-missing questionnaire. The exact per-epoch quality gate is computed again during
-export from the filtered EEG.
+(< 70% of live feature rows with all 4 channels clean), short session, short
+calm/stress, missing questionnaire. The mean quality score is shown for
+reference but readiness uses the all-4-clean percentage (`valid_pct`); the
+exact per-epoch artifact gate is computed again during export from the filtered
+EEG and raw rail/flat checks.
 
 ## Session names, aliases and privacy
 
@@ -189,7 +191,7 @@ artifacts/models/study_v1/...
 | Symptom | Fix |
 | --- | --- |
 | Port 8000 already in use | The app opens the existing instance; stop the old console to restart |
-| "No Ready sessions to export" | Label segments, meet 5 min per condition, quality >= 70%, and complete post-calm/post-stress STAI-6 + SAM |
+| "No Ready sessions to export" | Label segments, meet 5 min per condition, >= 70% all-4-channels-clean feature rows, and complete post-calm/post-stress STAI-6 + SAM |
 | Session shows Incomplete | The recording never closed normally (`ended_at`/`SESSION_END`); exclude it as a test session or label it as a pilot |
 | Timeline empty | Session has no feature rows; check `data/raw/<id>_features.csv` |
 | Export takes long | Epoch extraction filters and extracts 2-s epochs for every Ready session |

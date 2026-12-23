@@ -107,11 +107,11 @@
     if (!el) return;
     const labels = sessions.map((s) => sessionName(s));
     Plotly.newPlot(el, [
-      { x: labels, y: sessions.map((s) => s.calm_quality_good_pct), type: "bar", name: "Calm", marker: { color: "#4ade80" } },
-      { x: labels, y: sessions.map((s) => s.stress_quality_good_pct), type: "bar", name: "Stress", marker: { color: "#f87171" } }
-    ], chartLayout("Good-quality feature rows by condition (%)", {
+      { x: labels, y: sessions.map((s) => (s.calm_quality_valid_pct !== undefined && s.calm_quality_valid_pct !== null) ? s.calm_quality_valid_pct : s.calm_quality_good_pct), type: "bar", name: "Calm", marker: { color: "#4ade80" } },
+      { x: labels, y: sessions.map((s) => (s.stress_quality_valid_pct !== undefined && s.stress_quality_valid_pct !== null) ? s.stress_quality_valid_pct : s.stress_quality_good_pct), type: "bar", name: "Stress", marker: { color: "#f87171" } }
+    ], chartLayout("All-4-channels-clean feature rows by condition (%)", {
       barmode: "group", showlegend: true, legend: { orientation: "h", y: 1.14, x: 0 },
-      yaxis: { title: { text: "% rows with quality ≥ 70" }, range: [0, 100], gridcolor: "rgba(255,255,255,0.06)", color: "rgba(255,209,220,0.62)" }
+      yaxis: { title: { text: "% rows with all 4 channels clean" }, range: [0, 100], gridcolor: "rgba(255,255,255,0.06)", color: "rgba(255,209,220,0.62)" }
     }, el), chartConfig);
     plotted.add("quality");
   }
@@ -172,7 +172,7 @@
         '<td class="num">' + cell(s.calm_stai6_raw) + ' → ' + cell(s.stress_stai6_raw) + '</td>' +
         '<td class="num">' + cell(s.calm_sam_arousal) + ' → ' + cell(s.stress_sam_arousal) + '</td>' +
         '<td class="num">' + cell(s.calm_sam_valence) + ' → ' + cell(s.stress_sam_valence) + '</td>' +
-        '<td class="num">' + cell(s.calm_quality_good_pct, 0) + '% / ' + cell(s.stress_quality_good_pct, 0) + '%</td>' +
+        '<td class="num">' + cell((s.calm_quality_valid_pct !== undefined && s.calm_quality_valid_pct !== null) ? s.calm_quality_valid_pct : s.calm_quality_good_pct, 0) + '% / ' + cell((s.stress_quality_valid_pct !== undefined && s.stress_quality_valid_pct !== null) ? s.stress_quality_valid_pct : s.stress_quality_good_pct, 0) + '%</td>' +
         '<td class="num">' + cell(s.calm_duration_s ? s.calm_duration_s / 60 : null, 1) + ' / ' + cell(s.stress_duration_s ? s.stress_duration_s / 60 : null, 1) + ' min</td>' +
       "</tr>";
     }).join("");

@@ -464,10 +464,14 @@ def build_session_features(
                 ]
                 if filtered_epoch.shape[1] != raw_epoch.shape[1]:
                     continue
-                # Artifact checks run on the filtered epoch (pre-registered order:
-                # filter 1-45 Hz, then segment, then reject artifacts). This removes
-                # the large DC offset present in the Muse recordings.
-                quality = epoch_quality(filtered_epoch, CHANNELS, artifact_config)
+                # Artifact checks run on the filtered epoch for amplitude and on the
+                # raw epoch for rail/saturation/flatline/NaN checks.
+                quality = epoch_quality(
+                    filtered_epoch,
+                    CHANNELS,
+                    artifact_config,
+                    raw_epoch=raw_epoch,
+                )
                 features = extractor.extract(filtered_epoch, sample_rate, filtered=True)
                 label_2class, label_3class = _labels_for_epoch(interval, epoch_start)
                 artifact_flag = bool(quality["artifact_flag"])
