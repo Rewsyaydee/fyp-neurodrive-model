@@ -647,9 +647,15 @@
         let score = null;
         let label = "no signal";
         let method = "";
-        if (data && !stale) {
+        const reliable = data && data.anxiety_reliable !== undefined && data.anxiety_reliable !== null
+            ? Boolean(Number(data.anxiety_reliable))
+            : true;
+        if (data && !stale && reliable) {
             score = num(data.anxiety);
             label = data.anxiety_label || (score === null ? "no signal" : "calculating");
+            method = data.anxiety_method || "";
+        } else if (data && !stale) {
+            label = Number(data.clean_channel_count || 0) === 0 ? "no reliable signal" : "low confidence";
             method = data.anxiety_method || "";
         }
         const level = score === null ? "none" : levelOf(label);

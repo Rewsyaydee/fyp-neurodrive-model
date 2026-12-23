@@ -324,9 +324,14 @@
     const showEvents = $("toggle-events").checked;
 
     const traces = [];
+    const reliableSeries = Array.isArray(detail.features.anxiety_reliable) ? detail.features.anxiety_reliable : null;
     traces.push({
-      x: detail.features.t, y: detail.features.anxiety, type: "scatter", mode: "lines",
-      name: "Anxiety (0-100)", line: { color: "#ff85a2", width: 2 }, yaxis: "y", xaxis: "x",
+      x: detail.features.t, y: detail.features.anxiety.map((value, index) => {
+        if (!reliableSeries) return value;
+        const flag = reliableSeries[index];
+        return flag !== null && flag !== undefined && Number(flag) < 0.5 ? null : value;
+      }), type: "scatter", mode: "lines",
+      name: "Anxiety (0-100, reliable)", line: { color: "#ff85a2", width: 2 }, yaxis: "y", xaxis: "x",
       hovertemplate: "Anxiety %{y:.1f}<extra></extra>"
     });
     traces.push({

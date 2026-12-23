@@ -1705,14 +1705,23 @@
             return;
         }
 
-        const anxiety = Number(data.anxiety);
+        const reliable = data.anxiety_reliable === undefined || data.anxiety_reliable === null
+            ? true
+            : Boolean(Number(data.anxiety_reliable));
+        const anxiety = reliable ? Number(data.anxiety) : NaN;
         const valid = Number.isFinite(anxiety);
         $("anxietyValue").textContent = valid ? anxiety.toFixed(1) : "--";
         $("anxietyGauge").style.setProperty("--pct", valid ? Math.max(0, Math.min(100, anxiety)) : 0);
-        $("anxietyLabel").textContent = data.anxiety_label || (valid ? "Calculating" : "Awaiting data");
+        let anxietyText = data.anxiety_label || (valid ? "Calculating" : "Awaiting data");
+        if (!reliable) {
+            anxietyText = Number(data.clean_channel_count || 0) === 0
+                ? "No reliable signal"
+                : "Low confidence — check headset";
+        }
+        $("anxietyLabel").textContent = anxietyText;
         $("anxietyMethod").textContent = data.anxiety_method || "qEEG band-ratio estimate";
         const anxietyKind = String(data.anxiety_label || "").toLowerCase();
-        setBadge($("anxietyBadge"), valid ? (data.anxiety_label || "Live") : "No signal", valid ? (anxietyKind === "high" ? "warn" : "ok") : "");
+        setBadge($("anxietyBadge"), valid ? (data.anxiety_label || "Live") : "No signal", !valid || !reliable ? "warn" : (anxietyKind === "high" ? "warn" : "ok"));
 
         const bands = { delta: data.delta, theta: data.theta, alpha: data.alpha, beta: data.beta, gamma: data.gamma };
         Object.entries(bands).forEach(([key, value]) => {

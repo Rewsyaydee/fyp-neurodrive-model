@@ -51,12 +51,13 @@ It can run with a real headset (Muse S Athena via OpenMuse, or Muse 2 via musels
 - 🗣️ **Natural neural TTS cues** — pre-generated 48 kHz stereo WAV cues (`static/protocol/tts/`) are played by the server-side audio player, with Windows SAPI as the fallback if a cue is missing or unplayable.
 - 🎧 **Original stereo stage audio** — played by one server-side player (`neurodrive/audio.py`) while videos remain visually muted to prevent double/blocked audio.
 - ⚡ **Smoother protocol flow** — local vendored Socket.IO client with HTTP polling fallback, reused/preloaded stage videos, throttled EEG/trend drawing, and locally interpolated timers reduce lag across the dashboard, HUD, and overlays.
+- 🎯 **Quality-aware live anxiety heuristic** — uses the median across clean channels, smooths over recent valid epochs, exposes `anxiety_reliable` / `clean_channel_count`, and the dashboard/HUD suppress or warn on low-confidence scores when fewer than two channels are clean. This is a heuristic robustness change, not a trained/validated model.
 - 🩺 **Data-collection quality gate** — live features now flag epochs with **all 4 channels clean**, a preflight check waits for 5 s of clean signal before auto-starting, the protocol view/HUD show per-channel status and warnings, and completed sessions auto-save a label draft for Review.
 - 📝 **Timed questionnaires in the live session** — pre-session Form A, baseline (STAI-6 + SAM + short simulator-discomfort checklist), post-stress/post-calm forms right after each drive, and post-session forms are prompted as gates in the protocol. Submission or explicit skip-with-reason is logged, and Review shows a guided chronological wizard with sliders and timing status.
 - 👁️ **60-second eye baselines** — all four eye-closed/open blocks are 60 s; every other original duration is unchanged.
 - 🪟 **Compact in-game HUD** — top-center prompt banner, mini HUD, and a clickable bottom control bar with Pause/Play, Next Stage, Start Scenario, Hide HUD, and Exit.
 - 🏷️ **Actual session names in Review** — Library, Session Review, and Compare show saved names such as `mainmin`, while exports keep pseudonymous aliases (`P01`, `P02`, ...).
-- ✅ **126 passing tests** — protocol timing/buffers, questionnaire gates/scoring, audio/TTS cues, signal gate, artifact checks, CSV alignment, review catalog, HUD tools, and study model tests.
+- ✅ **127 passing tests** — protocol timing/buffers, questionnaire gates/scoring, audio/TTS cues, signal gate, artifact checks, CSV alignment, review catalog, HUD tools, and study model tests.
 
 ---
 
@@ -67,7 +68,7 @@ It can run with a real headset (Muse S Athena via OpenMuse, or Muse 2 via musels
 | 🎥 **Record a participant** | Double-click **`START_NEURODRIVE.bat`** | One-click Windows launcher; choose Muse S Athena (OpenMuse) or Muse 2 |
 | 📚 **Review saved sessions** | Double-click **`START_REVIEW.bat`** | Runs at `http://127.0.0.1:8000`; no headset or game needed |
 | 🧪 **Try without hardware** | `START_NEURODRIVE.bat` → option `3` | Simulation uses the legacy dashboard/API on port `5001` |
-| ✅ **Run the tests** | `.venv\Scripts\python.exe -m unittest discover -s tests` | Current suite: **126 tests** |
+| ✅ **Run the tests** | `.venv\Scripts\python.exe -m unittest discover -s tests` | Current suite: **127 tests** |
 
 ### 🚀 One-click Windows launcher
 
@@ -509,6 +510,7 @@ config/                          # protocol.json, hud.json, game_events.json, la
 - Legacy files and old models live under `archive/`; active code is `app.py`, `templates/`, `tools/`, `neurodrive/`, `utils/`, `analysis/`, `review_assets/`, and `config/`.
 - Emotion assets (`static/protocol/images|videos|audio`) are regenerated from `TarkeezNeuroslide.pptx` with `.venv\Scripts\python.exe tools\extract_protocol_assets.py` (requires ffmpeg; video audio tracks are stripped because the server-side player handles sound).
 - Neural TTS cues (`static/protocol/tts/*.wav`) are regenerated with `.venv\Scripts\python.exe tools\generate_tts_assets.py` (requires the optional `edge-tts` package; pre-generated cues are already included).
+- Label segment repair and readiness audit: `.venv\Scripts\python.exe tools\repair_label_segments.py` (dry run; add `--apply` to recover segment gaps from real markers) and `.venv\Scripts\python.exe tools\study_readiness_report.py` (writes `reports/study_readiness_report.md` + CSV).
 
 ---
 

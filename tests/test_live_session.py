@@ -174,6 +174,8 @@ class LiveSessionTests(unittest.TestCase):
         self.assertEqual(rows[0]["valid_channel_count"], "4")
         self.assertEqual(rows[0]["bad_channels"], "")
         self.assertGreaterEqual(float(rows[0]["signal_quality"]), 90.0)
+        self.assertEqual(rows[0]["anxiety_reliable"], "1")
+        self.assertEqual(rows[0]["clean_channel_count"], "4")
 
         self.manager.start_session("NOISY01")
         self._fill_clean_epoch(self.manager, noisy=True)
@@ -184,6 +186,20 @@ class LiveSessionTests(unittest.TestCase):
         self.assertEqual(rows[0]["valid_channel_count"], "3")
         self.assertIn("AF7", rows[0]["bad_channels"])
         self.assertIn("amplitude", rows[0]["bad_reasons"])
+        self.assertEqual(rows[0]["clean_channel_count"], "3")
+        self.assertEqual(rows[0]["anxiety_reliable"], "1")
+        self.assertIn("clean-channel median", rows[0]["anxiety_method"])
+
+    def test_merge_missing_segments_preserves_existing(self) -> None:
+        existing = [{"id": "draft-1", "start_lsl_s": 0.0, "end_lsl_s": 360.0, "condition": "STRESS", "source": "auto"}]
+        draft = [
+            {"id": "draft-1", "start_lsl_s": 0.0, "end_lsl_s": 360.0, "condition": "STRESS", "source": "auto"},
+            {"id": "draft-2", "start_lsl_s": 420.0, "end_lsl_s": 780.0, "condition": "CALM", "source": "auto"},
+        ]
+        changed = LiveSessionManager._merge_missing_segments(existing, draft)
+        self.assertTrue(changed)
+        self.assertEqual([item["condition"] for item in existing], ["STRESS", "CALM"])
+        self.assertEqual(len(existing), 2)
 
     def test_end_session_writes_label_draft_without_overwriting(self) -> None:
         self.manager.start_session("DRAFT01")

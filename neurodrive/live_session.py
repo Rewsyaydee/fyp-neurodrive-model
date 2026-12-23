@@ -35,7 +35,7 @@ from neurodrive.protocol import ProtocolError, ProtocolStateMachine, load_protoc
 from neurodrive.questionnaires import validate_timepoint_submission
 from neurodrive.signal_gate import SignalGate
 from neurodrive.tts import SpeechQueue
-from utils.anxiety_calculator import calculate_anxiety_estimate
+from utils.anxiety_calculator import anxiety_label, calculate_anxiety_estimate
 
 try:  # pragma: no cover - optional dependency
     import pylsl
@@ -147,6 +147,9 @@ class _SessionFiles:
         "anxiety",
         "anxiety_label",
         "anxiety_method",
+        "anxiety_raw",
+        "anxiety_reliable",
+        "clean_channel_count",
         "signal_quality",
         "bad_channels",
         "artifact_flag",
@@ -235,6 +238,9 @@ class _SessionFiles:
                     _float_text(payload.get("anxiety")),
                     payload.get("anxiety_label", ""),
                     payload.get("anxiety_method", ""),
+                    _float_text(payload.get("anxiety_raw")),
+                    int(bool(payload.get("anxiety_reliable", True))),
+                    int(_finite(payload.get("clean_channel_count"), 0)),
                     _float_text(payload.get("signal_quality")),
                     payload.get("bad_channels", ""),
                     int(payload.get("artifact_flag", 0)),
@@ -365,6 +371,7 @@ class LiveSessionManager:
         )
         self._signal_gate_pending = False
         self._last_gate_key = ""
+        self._anxiety_history: Deque[float] = deque(maxlen=5)
         self._eeg_recent: Deque[Tuple[float, List[Optional[float]]]] = deque(maxlen=4096)
         self._eeg_pending: List[List[Any]] = []
         self._last_eeg_batch_emit = 0.0
@@ -938,6 +945,7 @@ class LiveSessionManager:
             self._signal_gate.reset()
             self._signal_gate_pending = False
             self._last_gate_key = ""
+            self._anxiety_history.clear()
             self._protocol.arm()
             self._ensure_marker_outlet_locked()
             self._add_marker_locked("SESSION_START", label="session")
@@ -1078,6 +1086,44 @@ class LiveSessionManager:
             return "CALM_STRESS" if conditions.index("CALM") < conditions.index("STRESS") else "STRESS_CALM"
         return ""
 
+    @staticmethod
+    def _segments_overlap(first: Dict[str, Any], second: Dict[str, Any]) -> bool:
+        try:
+            a0 = float(first.get("start_lsl_s"))
+            a1 = float(first.get("end_lsl_s"))
+            b0 = float(second.get("start_lsl_s"))
+            b1 = float(second.get("end_lsl_s"))
+        except (TypeError, ValueError):
+            return False
+        return a0 < b1 - 0.5 and a1 > b0 + 0.5
+
+    @classmethod
+    def _merge_missing_segments(
+        cls,
+        existing: List[Dict[str, Any]],
+        draft: List[Dict[str, Any]],
+    ) -> bool:
+        """Add draft segments that do not overlap existing segments."""
+        changed = False
+        used_ids = {str(item.get("id") or "") for item in existing if isinstance(item, dict)}
+        for segment in draft:
+            if any(cls._segments_overlap(segment, other) for other in existing):
+                continue
+            item = dict(segment)
+            base_id = str(item.get("id") or "auto")
+            new_id = base_id
+            suffix = 2
+            while new_id in used_ids:
+                new_id = f"{base_id}-{suffix}"
+                suffix += 1
+            item["id"] = new_id
+            used_ids.add(new_id)
+            existing.append(item)
+            changed = True
+        if changed:
+            existing.sort(key=lambda item: float(item.get("start_lsl_s") or 0))
+        return changed
+
     def _write_labels_file_locked(self, path: Path, payload: Dict[str, Any]) -> bool:
         temp = path.with_name(path.name + ".tmp")
         try:
@@ -1129,8 +1175,10 @@ class LiveSessionManager:
         payload.setdefault("questionnaires", {})
         payload.setdefault("questionnaire_meta", {})
         segments = self._draft_segments_locked()
-        if segments and not payload.get("segments"):
-            payload["segments"] = [dict(item) for item in segments]
+        if segments:
+            existing_segments = [item for item in payload.get("segments", []) if isinstance(item, dict)]
+            self._merge_missing_segments(existing_segments, segments)
+            payload["segments"] = existing_segments
         if not payload.get("condition_order") and segments:
             payload["condition_order"] = self._condition_order_for_segments(segments)
         questionnaires = payload.get("questionnaires")
@@ -1177,7 +1225,7 @@ class LiveSessionManager:
                 existing = json.loads(path.read_text(encoding="utf-8", errors="replace"))
             except Exception:
                 return False
-            if not isinstance(existing, dict) or existing.get("segments"):
+            if not isinstance(existing, dict):
                 return False
             if not (
                 existing.get("session_id") == session_id
@@ -1185,7 +1233,9 @@ class LiveSessionManager:
                 and "questionnaire_meta" in existing
             ):
                 return False
-            existing["segments"] = segments
+            current = [item for item in existing.get("segments", []) if isinstance(item, dict)]
+            self._merge_missing_segments(current, segments)
+            existing["segments"] = current
             if not existing.get("condition_order") and order:
                 existing["condition_order"] = order
             existing["updated_at"] = _now_iso()
@@ -1610,19 +1660,34 @@ class LiveSessionManager:
             except Exception:
                 return
 
-            def mean_relative(band: str) -> float:
+            unavailable = {str(name) for name in (quality.get("bad_channels") or [])}
+            clean_channels = [channel for channel in CHANNELS if channel not in unavailable]
+            clean_count = len(clean_channels)
+            selected_channels = clean_channels or list(CHANNELS)
+
+            def median_relative(band: str) -> float:
                 return float(
-                    np.mean([features.get(f"{channel.lower()}_{band}_rel", 0.0) for channel in CHANNELS])
+                    np.median(
+                        [
+                            features.get(f"{channel.lower()}_{band}_rel", 0.0)
+                            for channel in selected_channels
+                        ]
+                    )
                     * 100.0
                 )
 
-            delta = mean_relative("delta")
-            theta = mean_relative("theta")
-            alpha = mean_relative("alpha")
-            beta = mean_relative("beta")
-            gamma = mean_relative("gamma")
+            delta = median_relative("delta")
+            theta = median_relative("theta")
+            alpha = median_relative("alpha")
+            beta = median_relative("beta")
+            gamma = median_relative("gamma")
             theta_beta_ratio = float(
-                np.mean([features.get(f"{channel.lower()}_tbr", 0.0) for channel in CHANNELS])
+                np.median(
+                    [
+                        features.get(f"{channel.lower()}_tbr", 0.0)
+                        for channel in selected_channels
+                    ]
+                )
             )
             alpha_sum_ratio = alpha / 100.0
             high_freq_ratio = beta / (alpha + beta + 1e-9)
@@ -1633,6 +1698,22 @@ class LiveSessionManager:
                 beta=beta,
                 gamma=gamma,
             )
+            raw_score = float(estimate.score)
+            reliable = clean_count >= 2
+            if clean_count == 0:
+                anxiety_score = 0.0
+                anxiety_method = "insufficient clean signal"
+                estimate_label = "no signal"
+            else:
+                anxiety_method = estimate.method
+                if clean_count < len(CHANNELS):
+                    anxiety_method += " (clean-channel median)"
+                if reliable:
+                    self._anxiety_history.append(raw_score)
+                    anxiety_score = float(np.median(list(self._anxiety_history)))
+                else:
+                    anxiety_score = raw_score
+                estimate_label = anxiety_label(anxiety_score)
             payload = {
                 "sequence": self._feature_count,
                 "timestamp_lsl_s": float(self._last_sample_lsl or 0.0),
@@ -1645,9 +1726,12 @@ class LiveSessionManager:
                 "theta_beta_ratio": theta_beta_ratio,
                 "alpha_sum_ratio": alpha_sum_ratio,
                 "high_freq_ratio": high_freq_ratio,
-                "anxiety": float(estimate.score),
-                "anxiety_label": estimate.label,
-                "anxiety_method": estimate.method,
+                "anxiety": anxiety_score,
+                "anxiety_raw": raw_score,
+                "anxiety_label": estimate_label,
+                "anxiety_method": anxiety_method,
+                "anxiety_reliable": bool(reliable),
+                "clean_channel_count": int(clean_count),
                 "signal_quality": float(quality.get("quality_score", 0.0)),
                 "bad_channels": ";".join(quality.get("bad_channels", [])),
                 "artifact_flag": int(quality.get("artifact_flag", 0)),

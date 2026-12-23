@@ -346,6 +346,9 @@ def load_features(session_id: str, raw_dir: Path = RAW_DIR) -> List[Dict[str, An
         "alpha_sum_ratio",
         "high_freq_ratio",
         "anxiety",
+        "anxiety_raw",
+        "anxiety_reliable",
+        "clean_channel_count",
         "signal_quality",
         "heart_rate",
         "sample_rate",
@@ -1260,6 +1263,7 @@ def session_detail(
     feature_series = {
         "t": [round(item["timestamp_lsl_s"] - start_lsl, 3) for item in features],
         "anxiety": [item.get("anxiety") for item in features],
+        "anxiety_reliable": [item.get("anxiety_reliable") for item in features],
         "quality": [item.get("signal_quality") for item in features],
         "valid": [1 if _feature_is_valid(item) else 0 for item in features],
         "bad_channels": [item.get("bad_channels") or "" for item in features],
