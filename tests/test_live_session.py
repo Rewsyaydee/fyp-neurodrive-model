@@ -20,6 +20,18 @@ import numpy as np
 
 import neurodrive.live_session as live
 from neurodrive.live_session import LiveSessionManager, SessionError
+from neurodrive.protocol import ProtocolError, load_protocol_config
+
+
+class FakeClock:
+    def __init__(self, start: float = 1000.0) -> None:
+        self.now = float(start)
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += float(seconds)
 
 
 class LiveSessionTests(unittest.TestCase):
@@ -30,7 +42,9 @@ class LiveSessionTests(unittest.TestCase):
         live.DISCOVERY_TIMEOUT_SECONDS = 0.1
         self._temp = tempfile.TemporaryDirectory()
         self.data_dir = Path(self._temp.name)
-        self.manager = LiveSessionManager(self.data_dir)
+        protocol_config = load_protocol_config()
+        protocol_config["questionnaire_gates"]["enabled"] = False
+        self.manager = LiveSessionManager(self.data_dir, protocol_config=protocol_config)
 
     def tearDown(self) -> None:
         self.manager.close()
@@ -238,6 +252,72 @@ class LiveSessionTests(unittest.TestCase):
             markers = [row["marker"] for row in csv.DictReader(handle)]
         self.assertIn("SIGNAL_CHECK_PASSED", markers)
         self.assertIn("PROTOCOL_CONNECTED_BUFFER_START", markers)
+
+    def test_live_questionnaire_gate_save_and_skip_records_metadata(self) -> None:
+        protocol_config = load_protocol_config()
+        protocol_config["questionnaire_gates"]["enabled"] = True
+        clock = FakeClock(3000.0)
+        manager = LiveSessionManager(
+            self.data_dir / "qdata",
+            protocol_config=protocol_config,
+            protocol_clock=clock,
+        )
+        answers = {
+            "pre_session_form": {
+                "age": 25,
+                "licence_years": 3,
+                "drive_frequency": "Daily",
+                "sim_experience": "None",
+                "motion_sickness": "Mild",
+                "health_change": "No",
+                "discomfort": "No",
+                "consent_ack": "Yes",
+            }
+        }
+        try:
+            manager.start_session("Q01")
+            with manager._lock:
+                manager._stream_connected = True
+                manager._stream_status = "connected"
+            manager._protocol.stream_connected()
+            state = manager.get_state()
+            self.assertEqual(state["protocol"]["state"], "questionnaire_gate")
+            self.assertEqual(state["protocol"]["questionnaire_gate"]["timepoint"], "pre_session")
+            # Incomplete submission is rejected and does not advance.
+            with self.assertRaises(ProtocolError):
+                manager.save_questionnaire("pre_session", {"pre_session_form": {"age": 25}})
+            self.assertEqual(manager.get_state()["protocol"]["state"], "questionnaire_gate")
+            # Valid save writes labels + metadata and enters CONNECTED_BUFFER.
+            state = manager.save_questionnaire("pre_session", answers)
+            self.assertEqual(state["protocol"]["state"], "running")
+            self.assertEqual(state["protocol"]["stage_id"], "CONNECTED_BUFFER")
+            labels = json.loads((self.data_dir / "qdata" / "labels" / "Q01.json").read_text(encoding="utf-8"))
+            self.assertEqual(labels["questionnaires"]["pre_session"], answers)
+            meta = labels["questionnaire_meta"]["pre_session"]
+            self.assertEqual(meta["status"], "complete")
+            self.assertEqual(meta["source"], "live_gate")
+            self.assertTrue(meta["administered_at_iso"])
+            with (self.data_dir / "qdata" / "raw" / "Q01_markers.csv").open("r", encoding="utf-8") as handle:
+                markers = [row["marker"] for row in csv.DictReader(handle)]
+            self.assertIn("QUESTIONNAIRE_PRE_SESSION_SAVED", markers)
+            # Skip requires a reason; with a reason it logs skipped metadata.
+            with manager._lock:
+                manager._protocol._state = "questionnaire_gate"  # simulate a due gate for test
+                manager._protocol._gate = {"timepoint": "baseline", "next_stage_id": "HAPPY", "opened_at_monotonic": clock()}
+                manager._protocol._gate_pending_pos = 0
+            with self.assertRaises(ProtocolError):
+                manager.save_questionnaire("baseline", {}, skip_reason="")
+            state = manager.save_questionnaire("baseline", {}, skip_reason="time_pressure")
+            self.assertEqual(state["protocol"]["state"], "running")
+            labels = json.loads((self.data_dir / "qdata" / "labels" / "Q01.json").read_text(encoding="utf-8"))
+            skipped = labels["questionnaire_meta"]["baseline"]
+            self.assertEqual(skipped["status"], "skipped")
+            self.assertEqual(skipped["skip_reason"], "time_pressure")
+            with (self.data_dir / "qdata" / "raw" / "Q01_markers.csv").open("r", encoding="utf-8") as handle:
+                markers = [row["marker"] for row in csv.DictReader(handle)]
+            self.assertIn("QUESTIONNAIRE_BASELINE_SKIPPED", markers)
+        finally:
+            manager.close()
 
 
 if __name__ == "__main__":

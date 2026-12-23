@@ -61,6 +61,10 @@ QUESTIONNAIRE_COLUMNS: List[str] = [
     "participant_alias",
     "condition_order",
     "timepoint",
+    "status",
+    "source",
+    "administered_at_iso",
+    "skip_reason",
     "stai6_raw",
     "stai6_normalized",
     "sam_valence",
@@ -74,10 +78,38 @@ QUESTIONNAIRE_COLUMNS: List[str] = [
     "engagement",
     "control",
     "monitoring",
+    "calm_stress_reason",
+    "attention_factors",
+    "other_comments",
     "overall",
     "comfort",
     "tired",
     "motivation",
+    "symptoms",
+    "which_more_stressful",
+    "difference_from_description",
+    "manage_demands",
+    "improvements",
+    "other_feedback",
+    "pre_age",
+    "pre_gender",
+    "pre_gender_self",
+    "pre_licence_years",
+    "pre_drive_frequency",
+    "pre_annual_distance",
+    "pre_transmission",
+    "pre_sim_experience",
+    "pre_wheel_experience",
+    "pre_motion_sickness",
+    "pre_caffeine",
+    "pre_sleep_hours",
+    "pre_sleep_quality",
+    "pre_health_change",
+    "pre_health_change_detail",
+    "pre_glasses",
+    "pre_discomfort",
+    "pre_discomfort_detail",
+    "pre_consent_ack",
 ]
 DRIVING_COLUMNS: List[str] = [
     "participant_alias",
@@ -280,12 +312,12 @@ def export_study_dataset(
             and condition_stats.get("STRESS", {}).get("passes_quality")
         )
 
-        for qrow in flatten_questionnaires(labels.get("questionnaires") or {}):
+        for qrow in flatten_questionnaires(labels.get("questionnaires") or {}, labels.get("questionnaire_meta") or {}):
             if all(
                 value is None or value == ""
                 for key, value in qrow.items()
-                if key != "timepoint"
-            ):
+                if key not in ("timepoint", "status", "source", "administered_at_iso", "skip_reason")
+            ) and qrow.get("status") == "missing":
                 continue
             qrow = dict(qrow)
             qrow["participant_alias"] = alias

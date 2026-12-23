@@ -13,13 +13,26 @@ from one central config file: `config/protocol.json`.
    the live dashboard automatically when the EEG stream connects.
 3. A **preflight signal check** runs first: wait for 5 continuous seconds
    with all four channels clean (override only with **Start anyway**).
-4. On first clean live EEG samples the protocol enters `CONNECTED_BUFFER`
-   (10 s). Every CSV row during this window is tagged `CONNECTED_BUFFER`
-   (stage 0). If the stream drops before the 10 s finishes, the buffer restarts
-   on reconnection.
+4. On first clean live EEG samples the protocol reaches the **Pre-session
+   questionnaire gate**; complete Form A or skip with a logged reason, then
+   `CONNECTED_BUFFER` (10 s) starts. Every CSV row during this window is tagged
+   `CONNECTED_BUFFER` (stage 0). If the stream drops before the 10 s finishes,
+   the buffer restarts on reconnection.
 5. After the buffer, Stage 1 starts automatically. Every timed stage is followed
    by a 10-second spoken buffer before the next stage begins; no clicks are
-   needed until the two simulator setup pauses.
+   needed until the questionnaire/setup gates described below.
+6. The protocol pauses at scheduled **questionnaire gates**:
+   - **Baseline** after the eye-baseline stages (`BUFFER_AFTER_EYE_OPEN_PRE`)
+     before `HAPPY` (STAI-6, SAM, short simulator-discomfort checklist).
+   - **After stress drive / after calm drive** after the 10 s buffer following
+     each driving stage, selected from the drive just completed.
+   - **Post-session** before `COMPLETED` (short simulator-discomfort checklist +
+     Form G).
+   Each gate must be **saved** or **skipped with a reason**; the protocol waits
+   until the researcher acts. Responses and `questionnaire_meta`
+   (`status`, `source`, `administered_at_iso`, `delay_s`, `skip_reason`) are
+   written directly to `data/labels/<session>.json`. Markers:
+   `QUESTIONNAIRE_<TIMEPOINT>_GATE`, `..._SAVED`, `..._SKIPPED`.
 
 ## Stage sequence and default durations
 
@@ -223,7 +236,13 @@ with the already-installed pygame mixer.
 
 ## API additions
 
-- `GET /api/protocol/config` — public protocol config used by UI preloading.
+- `GET /api/protocol/config` — public protocol config used by UI preloading,
+  including `questionnaire_schema`.
+- `GET /api/questionnaire-schema` — questionnaire **schema** (instruments,
+  timepoints, required/scheduled rules).
+- `POST /api/questionnaire` — save the due live questionnaire gate
+  (`{"timepoint": "...", "answers": {...}}`) or skip with reason
+  (`{"timepoint": "...", "skip_reason": "..."}`).
 - `POST /api/protocol/start-anyway` — override the preflight signal gate and
   start the protocol; logs `SIGNAL_CHECK_OVERRIDE` with the bad channels.
 - `POST /api/protocol/start-scenario` — body `{"gate": "SIMULATOR_SETUP_1"}`
@@ -261,4 +280,28 @@ with the already-installed pygame mixer.
   `tools/check_muse_athena.py --doctor`.
 - When a session ends, a draft `data/labels/<session>.json` is saved from
   manual or protocol driving markers if no labels file exists (never
-  overwritten). Questionnaires remain empty until completed in Review.
+  overwritten). Questionnaires remain empty until completed in Review or at
+  live gates.
+
+## Questionnaire gates and questionnaire schedule
+
+- `config/protocol.json` `questionnaire_gates` defines the gate points:
+  `pre_session` before `CONNECTED_BUFFER`; `baseline` before `HAPPY`;
+  `post_stress` after the drive with `study_condition: STRESS` (after its
+  10-second buffer); `post_calm` after the `CALM` drive buffer; `post_session`
+  before `COMPLETED`. The drive gates follow the actual drive order, so they
+  stay correct when stress/calm order is counterbalanced.
+- Each gate exposes a `questionnaire_gate` object in `/api/state` and
+  `protocol` snapshots. `save_questionnaire()` validates the form, writes the
+  answer into `data/labels/<session>.json`, records timing metadata in
+  `questionnaire_meta`, logs `QUESTIONNAIRE_<TP>_SAVED`, and resumes the
+  protocol. Explicit skips require a reason, log `QUESTIONNAIRE_<TP>_SKIPPED`,
+  and record `status: "skipped"` + `skip_reason`.
+- Primary analysis rule is unchanged: `post_calm` and `post_stress` STAI-6 + SAM
+  are required for the manipulation check. `schedule_completeness()` separately
+  reports full-session completion (pre-session, baseline, NASA-TLX/post-condition,
+  post-session) and skipped/missing timepoints; Review shows both statuses.
+- **Simulator discomfort checklist (short form):** the existing 10-item
+  `ssq` adaptation is retained for continuity and clearly labelled as a short
+  form, **not** the validated full 16-item SSQ (Kennedy et al., 1993). Do not
+  report its total as an original SSQ score.

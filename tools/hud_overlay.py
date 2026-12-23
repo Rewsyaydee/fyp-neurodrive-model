@@ -867,7 +867,11 @@ def run_overlay(args: argparse.Namespace) -> int:
                     self.hide()
                 return
             stage_id = str(protocol.get("stage_id") or "")
-            segment = str(protocol.get("segment_label") or stage_id or "PROTOCOL")
+            gate_info = protocol.get("questionnaire_gate") if isinstance(protocol.get("questionnaire_gate"), dict) else None
+            if state_name == "questionnaire_gate" and gate_info:
+                segment = "QUESTIONNAIRE"
+            else:
+                segment = str(protocol.get("segment_label") or stage_id or "PROTOCOL")
             self._timer_segment = segment
             if state_name == "running":
                 try:
@@ -882,6 +886,8 @@ def run_overlay(args: argparse.Namespace) -> int:
                 self._timer_running = False
                 if state_name == "paused":
                     timer_text = "PAUSED"
+                elif state_name == "questionnaire_gate":
+                    timer_text = "FORM DUE"
                 elif state_name == "completed":
                     timer_text = "DONE"
                 elif state_name == "waiting_for_stream":
@@ -910,7 +916,7 @@ def run_overlay(args: argparse.Namespace) -> int:
         def _active(self) -> bool:
             if not self._state or not self._state.get("enabled"):
                 return False
-            return str(self._state.get("state") or "") in ("running", "user_paused", "paused")
+            return str(self._state.get("state") or "") in ("running", "user_paused", "paused", "questionnaire_gate")
 
         def _apply_visibility(self) -> None:
             if self._hud_visible and self._active():

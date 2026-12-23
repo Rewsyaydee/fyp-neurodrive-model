@@ -63,6 +63,12 @@ def session_page(session_id: str):
     return render_template("review_session.html", active_page="library", session_id=session_id)
 
 
+@app.route("/assets/questionnaire.js")
+def questionnaire_shared_js():
+    """Serve the shared questionnaire renderer used by live + Review."""
+    return send_from_directory(ROOT / "static", "questionnaire.js")
+
+
 @app.route("/compare")
 def compare_page():
     return render_template("review_compare.html", active_page="compare")

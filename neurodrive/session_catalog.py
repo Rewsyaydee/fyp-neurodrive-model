@@ -30,7 +30,9 @@ from .questionnaires import (
     flatten_questionnaires,
     questionnaire_schema,
     required_completeness,
+    schedule_completeness,
     score_session,
+    timepoint_status,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -644,6 +646,12 @@ def validate_label_payload(
     if not isinstance(questionnaires, dict):
         errors.append("questionnaires must be an object")
         questionnaires = {}
+    questionnaire_meta = payload.get("questionnaire_meta")
+    if questionnaire_meta is None:
+        questionnaire_meta = {}
+    if not isinstance(questionnaire_meta, dict):
+        errors.append("questionnaire_meta must be an object")
+        questionnaire_meta = {}
     segments_raw = payload.get("segments")
     if segments_raw is None:
         segments: List[Dict[str, Any]] = []
@@ -659,6 +667,7 @@ def validate_label_payload(
         "exclude_reason": exclude_reason if not include else "",
         "notes": notes,
         "questionnaires": questionnaires,
+        "questionnaire_meta": questionnaire_meta,
         "segments": segments,
         "updated_at": _iso_now(),
     }
@@ -949,6 +958,10 @@ def summarize_session(
     calm_s = condition_seconds.get("CALM", 0.0)
     stress_s = condition_seconds.get("STRESS", 0.0)
     q_complete = required_completeness(labels.get("questionnaires"))
+    q_schedule = schedule_completeness(
+        labels.get("questionnaires") or {},
+        labels.get("questionnaire_meta") or {},
+    )
     _, unclosed = auto_segments(meta, markers, start_lsl, taxonomy)
 
     excluded = labels.get("include") is False or bool(labels.get("exclude_reason"))
@@ -988,6 +1001,19 @@ def summarize_session(
             flag("stress_short", f"Stress segment(s) total {stress_s:.0f}s (< 5 min)", "warning")
         if not q_complete["complete"]:
             flag("missing_questionnaire", "Required post-calm/post-stress STAI-6 or SAM missing", "warning")
+        elif not q_schedule["complete"] and q_schedule["missing"]:
+            missing_names = ", ".join(q_schedule["missing"])
+            flag(
+                "incomplete_questionnaire_schedule",
+                f"Scheduled questionnaire(s) missing: {missing_names}",
+                "warning",
+            )
+        if q_schedule.get("skipped"):
+            flag(
+                "questionnaire_skipped",
+                "Questionnaire skipped with reason: " + ", ".join(q_schedule["skipped"]),
+                "info",
+            )
 
     if excluded:
         status = "excluded"
@@ -1054,6 +1080,9 @@ def summarize_session(
         "exclude_reason": labels.get("exclude_reason") or "",
         "questionnaire_complete": q_complete["complete"],
         "questionnaire_missing": q_complete["missing"],
+        "questionnaire_schedule_complete": q_schedule["complete"],
+        "questionnaire_schedule_missing": q_schedule["missing"],
+        "questionnaire_skipped": q_schedule["skipped"],
         "flags": flags,
         "unclosed": unclosed,
         "labeled": labeled,
@@ -1185,11 +1214,19 @@ def _downsample_rows(rows: List[Dict[str, Any]], max_points: int = 1600) -> List
 
 def _flatten_questions(labels: Dict[str, Any]) -> Dict[str, Any]:
     raw = labels.get("questionnaires") or {}
+    meta = labels.get("questionnaire_meta") or {}
+    if not isinstance(meta, dict):
+        meta = {}
     return {
         "raw": raw,
+        "meta": meta,
         "scores": score_session(raw),
         "required": required_completeness(raw),
-        "rows": flatten_questionnaires(raw),
+        "schedule": schedule_completeness(raw, meta),
+        "status": {
+            tid: timepoint_status(tid, raw, meta) for tid in ("pre_session", "baseline", "post_calm", "post_stress", "post_session")
+        },
+        "rows": flatten_questionnaires(raw, meta),
     }
 
 
@@ -1283,6 +1320,21 @@ def session_detail(
         )
         segment_payload.append(item)
 
+    detected_order = str(labels.get("condition_order") or "").strip().upper()
+    if detected_order not in ("CALM_STRESS", "STRESS_CALM"):
+        first_stress = next(
+            (m["lsl_time_s"] for m in markers if m.get("marker") in ("STRESS_START", "PROTOCOL_DRIVING_HIGH_TRAFFIC_RAIN_START")),
+            None,
+        )
+        first_calm = next(
+            (m["lsl_time_s"] for m in markers if m.get("marker") in ("CALM_START", "PROTOCOL_DRIVING_LOW_TRAFFIC_CLEAR_START")),
+            None,
+        )
+        if first_stress is not None and first_calm is not None:
+            detected_order = "STRESS_CALM" if first_stress <= first_calm else "CALM_STRESS"
+        elif first_stress is not None or first_calm is not None:
+            detected_order = "STRESS_CALM" if first_stress is not None else "CALM_STRESS"
+
     return {
         "summary": summary,
         "display_name": summary.get("display_name") or session_id,
@@ -1306,5 +1358,6 @@ def session_detail(
         "segments": segment_payload,
         "segments_source": segment_info["source"],
         "unclosed": segment_info["unclosed"],
+        "detected_condition_order": detected_order,
         "questionnaires": _flatten_questions(labels),
     }

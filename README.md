@@ -52,10 +52,11 @@ It can run with a real headset (Muse S Athena via OpenMuse, or Muse 2 via musels
 - 🎧 **Original stereo stage audio** — played by one server-side player (`neurodrive/audio.py`) while videos remain visually muted to prevent double/blocked audio.
 - ⚡ **Smoother protocol flow** — local vendored Socket.IO client with HTTP polling fallback, reused/preloaded stage videos, throttled EEG/trend drawing, and locally interpolated timers reduce lag across the dashboard, HUD, and overlays.
 - 🩺 **Data-collection quality gate** — live features now flag epochs with **all 4 channels clean**, a preflight check waits for 5 s of clean signal before auto-starting, the protocol view/HUD show per-channel status and warnings, and completed sessions auto-save a label draft for Review.
+- 📝 **Timed questionnaires in the live session** — pre-session Form A, baseline (STAI-6 + SAM + short simulator-discomfort checklist), post-stress/post-calm forms right after each drive, and post-session forms are prompted as gates in the protocol. Submission or explicit skip-with-reason is logged, and Review shows a guided chronological wizard with sliders and timing status.
 - 👁️ **60-second eye baselines** — all four eye-closed/open blocks are 60 s; every other original duration is unchanged.
 - 🪟 **Compact in-game HUD** — top-center prompt banner, mini HUD, and a clickable bottom control bar with Pause/Play, Next Stage, Start Scenario, Hide HUD, and Exit.
 - 🏷️ **Actual session names in Review** — Library, Session Review, and Compare show saved names such as `mainmin`, while exports keep pseudonymous aliases (`P01`, `P02`, ...).
-- ✅ **119 passing tests** — protocol timing/buffers, audio/TTS cues, signal gate, artifact checks, CSV alignment, review catalog, HUD tools, and study model tests.
+- ✅ **126 passing tests** — protocol timing/buffers, questionnaire gates/scoring, audio/TTS cues, signal gate, artifact checks, CSV alignment, review catalog, HUD tools, and study model tests.
 
 ---
 
@@ -66,7 +67,7 @@ It can run with a real headset (Muse S Athena via OpenMuse, or Muse 2 via musels
 | 🎥 **Record a participant** | Double-click **`START_NEURODRIVE.bat`** | One-click Windows launcher; choose Muse S Athena (OpenMuse) or Muse 2 |
 | 📚 **Review saved sessions** | Double-click **`START_REVIEW.bat`** | Runs at `http://127.0.0.1:8000`; no headset or game needed |
 | 🧪 **Try without hardware** | `START_NEURODRIVE.bat` → option `3` | Simulation uses the legacy dashboard/API on port `5001` |
-| ✅ **Run the tests** | `.venv\Scripts\python.exe -m unittest discover -s tests` | Current suite: **119 tests** |
+| ✅ **Run the tests** | `.venv\Scripts\python.exe -m unittest discover -s tests` | Current suite: **126 tests** |
 
 ### 🚀 One-click Windows launcher
 
@@ -258,6 +259,13 @@ COMPLETED · auto-save ✅
 - **TTS:** stage announcements, including every 10-second buffer, play pre-generated neural WAV cues (`Edge TTS`, default `en-US-AriaNeural`) through the server-side cue channel. If a cue file is missing or unplayable, announcements fall back to Windows SAPI (`System.Speech` via PowerShell, no extra pip package). Cues stop on stage changes, Pause, and Exit; the completion cue is allowed to finish. Configure under `tts` (`enabled`, `rate`, `volume`, `voice`) or mute with `NEURODRIVE_TTS=0`. Regenerate cues with `tools/generate_tts_assets.py`.
 - **Preflight signal check:** the protocol does not auto-start while electrodes are bad. It records the stream but waits for **5 continuous seconds with all four channels clean** (`signal_check` in `config/protocol.json`). The dashboard/stage banner show `SIGNAL CHECK`, the bad channel names, and progress; a researcher **Start anyway** button (or `POST /api/protocol/start-anyway`) overrides it and logs `SIGNAL_CHECK_OVERRIDE`. Markers: `SIGNAL_CHECK_STARTED`, `SIGNAL_CHECK_PASSED`, `SIGNAL_CHECK_OVERRIDE`.
 - **Signal health and labels:** live quality now matches the offline rule (raw rail/flat/NaN + filtered amplitude), and every feature CSV row carries `bad_channels`, `artifact_flag`, `valid_channel_count`, and `bad_reasons`. Review readiness uses the percentage of rows with **all 4 channels clean**. At session end a label draft is saved to `data/labels/<session>.json` if no labels file exists, so segments are not lost; questionnaires still must be completed in Review.
+- **Questionnaire timing and gates:** the protocol holds at short questionnaire gates and never skips silently:
+  - **Pre-session Form A** before the protocol starts,
+  - **Baseline** (STAI-6 + SAM + short simulator discomfort checklist) after the resting eye-baseline stages and before the emotion videos/driving,
+  - **Post-stress / post-calm** after the 10 s buffer following each drive (selected from the drive just completed),
+  - **Post-session** (short discomfort checklist + Form G) before completion.
+  Each gate is saved with `source: "live_gate"`, `administered_at_iso`, and `delay_s`, or explicitly **skipped with a logged reason** (`QUESTIONNAIRE_<TIMEPOINT>_SKIPPED` marker and metadata). Live responses are written directly into `data/labels/<session>.json`; Review shows a guided wizard in actual session order and flags backfilled forms (`source: "review_backfill"`) as timing-not-verified.
+- **Questionnaires in Review:** shared sliders/labeled buttons replace tiny numeric controls (STAI-6 labeled 4-point choices, SAM 9-point sliders, NASA-TLX 0–100 sliders with clear performance direction, post-condition/post-session sliders, short discomfort checklist labeled buttons). Added Form A, Form F/G optional open questions, and auto-detected condition order. The 10-item checklist is labelled **“Simulator discomfort checklist (short form)”** and is not presented as the full validated SSQ.
 
 <details>
 <summary><b>📋 Full protocol table (24 configured states including COMPLETED)</b></summary>
@@ -559,7 +567,9 @@ config/                          # protocol.json, hud.json, game_events.json, la
 - `GET /hud` — compact HUD page used by the overlay
 - `GET /api/state` — full session, stream, marker, protocol, and latest-feature state
 - `GET /api/stream/probe` — check for an advertising EEG stream without starting a session
-- `GET /api/protocol/config` — central protocol configuration for UI preloading
+- `GET /api/protocol/config` — central protocol configuration for UI preloading (also returns `questionnaire_schema`)
+- `GET /api/questionnaire-schema` — questionnaire definitions, timepoints and required/scheduled rules
+- `POST /api/questionnaire` — save the currently due live questionnaire gate (`{timepoint, answers}`) or skip with reason (`{timepoint, skip_reason}`)
 - `POST /api/protocol/start-scenario` — resume from a manual setup pause (`{"gate": "SIMULATOR_SETUP_1"}`)
 - `POST /api/protocol/start-anyway` — override the preflight signal check and start the protocol (logs `SIGNAL_CHECK_OVERRIDE`)
 - `POST /api/protocol/pause` / `POST /api/protocol/resume` — freeze/resume a timed stage from its exact remaining time

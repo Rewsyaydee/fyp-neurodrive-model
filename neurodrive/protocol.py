@@ -123,6 +123,34 @@ def _validate_config(config: Dict[str, Any]) -> Dict[str, Any]:
         "max_wait_seconds": _float_option("max_wait_seconds", 30.0),
         "min_valid_fraction": min_valid_fraction,
     }
+    gate_config = config.get("questionnaire_gates")
+    if not isinstance(gate_config, dict):
+        gate_config = {}
+    gate_list: List[Dict[str, Any]] = []
+    for raw_gate in gate_config.get("gates") or []:
+        if not isinstance(raw_gate, dict):
+            continue
+        timepoint = str(raw_gate.get("timepoint") or "").strip().lower()
+        if not timepoint:
+            continue
+        entry: Dict[str, Any] = {
+            "timepoint": timepoint,
+            "label": str(raw_gate.get("label") or timepoint.replace("_", " ").title()),
+            "prompt": str(raw_gate.get("prompt") or ""),
+            "button_label": str(raw_gate.get("button_label") or "Continue"),
+        }
+        before_stage = str(raw_gate.get("before_stage") or "").strip()
+        after_condition = str(raw_gate.get("after_driving_condition") or "").strip().upper()
+        if before_stage:
+            entry["before_stage"] = before_stage
+        if after_condition:
+            entry["after_driving_condition"] = after_condition
+        if "before_stage" in entry or "after_driving_condition" in entry:
+            gate_list.append(entry)
+    configured["questionnaire_gates"] = {
+        "enabled": bool(gate_config.get("enabled", True)),
+        "gates": gate_list,
+    }
     return configured
 
 
@@ -175,6 +203,12 @@ class ProtocolStateMachine:
         self._paused_elapsed: Optional[float] = None
         self._paused_remaining: Optional[float] = None
         self._buffer_interrupted = False
+        gate_cfg = self.config.get("questionnaire_gates") or {}
+        self.questionnaire_gates_enabled = bool(gate_cfg.get("enabled", False))
+        self._questionnaire_gates: List[Dict[str, Any]] = list(gate_cfg.get("gates") or [])
+        self._gate: Optional[Dict[str, Any]] = None
+        self._gate_pending_pos: Optional[int] = None
+        self._resolved_gates: set[str] = set()
         self._transitions: List[Dict[str, Any]] = []
 
     # ------------------------------------------------------------------
@@ -195,6 +229,9 @@ class ProtocolStateMachine:
             self._paused_elapsed = None
             self._paused_remaining = None
             self._buffer_interrupted = False
+            self._gate = None
+            self._gate_pending_pos = None
+            self._resolved_gates = set()
             if not self.enabled:
                 self._armed = False
                 self._state = "idle"
@@ -210,10 +247,18 @@ class ProtocolStateMachine:
                 return []
             events: List[Dict[str, Any]] = []
             if self._stage_pos < 0:
-                events.extend(self._enter_stage_locked(0, now))
+                gate = self._gate_for_next_locked(None, 0)
+                if gate is not None:
+                    self._open_gate_locked(gate, 0, now)
+                else:
+                    events.extend(self._enter_stage_locked(0, now))
             elif self.stages[self._stage_pos].get("kind") == "buffer":
                 # Buffer was interrupted by a stream drop: restart it cleanly.
-                events.extend(self._enter_stage_locked(0, now))
+                gate = self._gate_for_next_locked(self._stage_pos, 0)
+                if gate is not None:
+                    self._open_gate_locked(gate, 0, now)
+                else:
+                    events.extend(self._enter_stage_locked(0, now))
             else:
                 self._state = "running"
             self._buffer_interrupted = False
@@ -225,6 +270,13 @@ class ProtocolStateMachine:
         now = self._clock() if now is None else float(now)
         events: List[Dict[str, Any]] = []
         with self._lock:
+            if self._state == "questionnaire_gate" and self._gate_pending_pos == 0:
+                # Pre-session gate before CONNECTED_BUFFER: return to stream wait.
+                self._gate = None
+                self._gate_pending_pos = None
+                self._state = "waiting_for_stream"
+                self._buffer_interrupted = True
+                return []
             if not self._armed or self._state not in ("running", "user_paused") or self._stage_pos < 0:
                 return []
             stage = self.stages[self._stage_pos]
@@ -265,10 +317,15 @@ class ProtocolStateMachine:
                 if now < deadline - 1e-9:
                     break
                 boundary = deadline
+                ended_pos = self._stage_pos
                 events.append(self._end_event_locked(stage, boundary, "duration_elapsed"))
                 next_pos = self._stage_pos + 1
                 if next_pos >= len(self.stages):
                     next_pos = len(self.stages) - 1
+                gate = self._gate_for_next_locked(ended_pos, next_pos)
+                if gate is not None:
+                    self._open_gate_locked(gate, next_pos, boundary)
+                    break
                 entered = self._enter_stage_locked(next_pos, boundary)
                 events.extend(entered)
                 if any(item.get("event") == "start" and item.get("kind") == "completion" for item in entered):
@@ -348,13 +405,18 @@ class ProtocolStateMachine:
             if stage.get("kind") == "completion" or self._state == "completed":
                 raise ProtocolError("The protocol is already complete.")
             events.append(self._end_event_locked(stage, now, reason="manual_next"))
+            ended_pos = self._stage_pos
             next_pos = self._stage_pos + 1
             if next_pos >= len(self.stages):
                 next_pos = len(self.stages) - 1
-            entered = self._enter_stage_locked(next_pos, now)
-            events.extend(entered)
-            if any(item.get("event") == "start" and item.get("kind") == "completion" for item in entered):
-                completed_now = True
+            gate = self._gate_for_next_locked(ended_pos, next_pos)
+            if gate is not None:
+                self._open_gate_locked(gate, next_pos, now)
+            else:
+                entered = self._enter_stage_locked(next_pos, now)
+                events.extend(entered)
+                if any(item.get("event") == "start" and item.get("kind") == "completion" for item in entered):
+                    completed_now = True
         self._dispatch(events)
         if completed_now:
             self._fire_complete()
@@ -388,6 +450,80 @@ class ProtocolStateMachine:
         self._dispatch(events)
         return events
 
+    def continue_after_questionnaire(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        """Resume the protocol after a questionnaire gate was completed/skipped."""
+        now = self._clock() if now is None else float(now)
+        events: List[Dict[str, Any]] = []
+        completed_now = False
+        with self._lock:
+            if self._state != "questionnaire_gate" or self._gate is None or self._gate_pending_pos is None:
+                raise ProtocolError("No questionnaire gate is active right now.")
+            gate = self._gate
+            pending_pos = int(self._gate_pending_pos)
+            self._resolved_gates.add(str(gate.get("timepoint") or ""))
+            self._gate = None
+            self._gate_pending_pos = None
+            if pending_pos >= len(self.stages):
+                pending_pos = len(self.stages) - 1
+            entered = self._enter_stage_locked(pending_pos, now)
+            events.extend(entered)
+            if any(item.get("event") == "start" and item.get("kind") == "completion" for item in entered):
+                completed_now = True
+        self._dispatch(events)
+        if completed_now:
+            self._fire_complete()
+        return events
+
+    def _gate_for_next_locked(self, ended_pos: Optional[int], next_pos: int) -> Optional[Dict[str, Any]]:
+        if not self.questionnaire_gates_enabled or self._gate is not None:
+            return None
+        if next_pos < 0 or next_pos >= len(self.stages):
+            return None
+        next_stage = self.stages[next_pos]
+        ended_stage = self.stages[ended_pos] if ended_pos is not None and 0 <= ended_pos < len(self.stages) else None
+        for gate in self._questionnaire_gates:
+            timepoint = str(gate.get("timepoint") or "")
+            if not timepoint or timepoint in self._resolved_gates:
+                continue
+            before_stage = str(gate.get("before_stage") or "")
+            if before_stage and before_stage == str(next_stage.get("id") or ""):
+                return gate
+            condition = str(gate.get("after_driving_condition") or "").upper()
+            if condition and ended_stage is not None:
+                if ended_stage.get("kind") == "inter_stage_buffer" and ended_pos is not None and ended_pos > 0:
+                    previous = self.stages[ended_pos - 1]
+                    if (
+                        previous.get("kind") == "driving"
+                        and str(previous.get("study_condition") or "").upper() == condition
+                    ):
+                        return gate
+                elif (
+                    ended_stage.get("kind") == "driving"
+                    and next_stage.get("kind") != "inter_stage_buffer"
+                    and str(ended_stage.get("study_condition") or "").upper() == condition
+                ):
+                    return gate
+        return None
+
+    def _open_gate_locked(self, gate: Dict[str, Any], next_pos: int, now: float) -> None:
+        next_stage = self.stages[next_pos]
+        self._gate = {
+            "timepoint": str(gate.get("timepoint") or ""),
+            "label": str(gate.get("label") or ""),
+            "prompt": str(gate.get("prompt") or ""),
+            "button_label": str(gate.get("button_label") or "Continue"),
+            "next_stage_id": str(next_stage.get("id") or ""),
+            "next_stage_index": next_stage.get("stage_index"),
+            "opened_at_monotonic": round(float(now), 6),
+            "opened_at_iso": _now_iso(),
+        }
+        self._gate_pending_pos = next_pos
+        self._state = "questionnaire_gate"
+        self._stage_started_at = None
+        self._stage_deadline = None
+        self._paused_elapsed = None
+        self._paused_remaining = None
+
     def abort(self, reason: str = "session_ended", now: Optional[float] = None) -> List[Dict[str, Any]]:
         """End the protocol because the session was stopped manually."""
         now = self._clock() if now is None else float(now)
@@ -403,6 +539,8 @@ class ProtocolStateMachine:
                 events.append(self._end_event_locked(stage, now, reason=reason))
             self._state = "aborted"
             self._armed = False
+            self._gate = None
+            self._gate_pending_pos = None
             self._stage_started_at = None
             self._stage_deadline = None
             self._paused_elapsed = None
@@ -425,6 +563,8 @@ class ProtocolStateMachine:
                 events.append(self._end_event_locked(stage, now, reason=reason))
             self._state = "exited"
             self._armed = False
+            self._gate = None
+            self._gate_pending_pos = None
             self._stage_started_at = None
             self._stage_deadline = None
             self._paused_elapsed = None
@@ -518,8 +658,9 @@ class ProtocolStateMachine:
     def snapshot(self, now: Optional[float] = None) -> Dict[str, Any]:
         now = self._clock() if now is None else float(now)
         with self._lock:
-            stage = self._stage_for_pos(self._stage_pos)
             state = self._state
+            gate = copy.deepcopy(self._gate) if state == "questionnaire_gate" and self._gate else None
+            stage = None if gate is not None else self._stage_for_pos(self._stage_pos)
             elapsed = 0.0
             remaining: Optional[float] = None
             duration: Optional[float] = None
@@ -548,11 +689,11 @@ class ProtocolStateMachine:
             ):
                 announcement_remaining = max(0.0, self.announcement_seconds - elapsed)
                 in_announcement = elapsed < self.announcement_seconds
-            active = bool(self._armed) and state in ("waiting_for_stream", "running", "user_paused", "paused", "completed")
+            active = bool(self._armed) and state in ("waiting_for_stream", "running", "user_paused", "paused", "questionnaire_gate", "completed")
             can_pause = bool(state == "running" and stage is not None and duration is not None)
             can_resume = bool(state == "user_paused" and stage is not None and duration is not None)
             can_next = bool(state in ("running", "user_paused", "paused") and stage is not None)
-            can_exit = bool(state in ("waiting_for_stream", "running", "user_paused", "paused"))
+            can_exit = bool(state in ("waiting_for_stream", "running", "user_paused", "paused", "questionnaire_gate"))
             return {
                 "available": True,
                 "enabled": self.enabled,
@@ -581,6 +722,7 @@ class ProtocolStateMachine:
                 "announcement_remaining_s": round(float(announcement_remaining), 3),
                 "in_announcement": bool(in_announcement),
                 "total_stages": int(self.config.get("total_stages", len(self.stages))),
+                "questionnaire_gate": gate,
             }
 
     def transitions(self) -> List[Dict[str, Any]]:
@@ -599,6 +741,7 @@ class ProtocolStateMachine:
                 "video_muted": bool(self.config.get("video_muted", True)),
                 "tts": copy.deepcopy(self.config.get("tts") or {}),
                 "signal_check": copy.deepcopy(self.config.get("signal_check") or {}),
+                "questionnaire_gates": copy.deepcopy(self.config.get("questionnaire_gates") or {}),
                 "stages": [
                     {
                         "id": stage["id"],

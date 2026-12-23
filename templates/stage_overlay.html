@@ -191,6 +191,7 @@
     function computeMode(protocol) {
         if (!state.enabled) return "hidden";
         if (preflightActive()) return "banner";
+        if (protocol && protocol.enabled && protocol.state === "questionnaire_gate" && protocol.questionnaire_gate) return "banner";
         if (!protocol || !protocol.enabled || !protocol.stage_id) return "hidden";
         if (!["running", "user_paused", "paused"].includes(protocol.state)) return "hidden";
         return "banner";
@@ -219,6 +220,22 @@
                 ? `ADJUST HEADSET\n${bad.join(" / ")} noisy`
                 : "SIGNAL CHECK\nWaiting for stable contact";
             const sub = `Keep still and adjust the headband until all ${Number(sc.channel_count || 4)} channels are clean for ${required.toFixed(0)} s.`;
+            if (rendered.step !== step) { rendered.step = step; setText("stageStep", step); }
+            if (rendered.chip !== chip) { rendered.chip = chip; setText("stageChip", chip); }
+            if (rendered.prompt !== prompt) { rendered.prompt = prompt; setText("prompt", prompt); }
+            if (rendered.sub !== sub) { rendered.sub = sub; setText("sub", sub); }
+            setClass(document.body, "long-prompt", false);
+            setClass(document.body, "driving-prompt", false);
+            setClass(document.body, "buffer-prompt", true);
+            updateTimer();
+            return;
+        }
+        if (protocol && protocol.state === "questionnaire_gate" && protocol.questionnaire_gate) {
+            const gate = protocol.questionnaire_gate || {};
+            const step = "QUESTIONNAIRE DUE";
+            const chip = String(gate.label || gate.timepoint || "QUESTIONNAIRE");
+            const prompt = "PLEASE COMPLETE ON THE DASHBOARD";
+            const sub = "The protocol is waiting for the questionnaire to be saved or skipped with a reason.";
             if (rendered.step !== step) { rendered.step = step; setText("stageStep", step); }
             if (rendered.chip !== chip) { rendered.chip = chip; setText("stageChip", chip); }
             if (rendered.prompt !== prompt) { rendered.prompt = prompt; setText("prompt", prompt); }
@@ -286,6 +303,9 @@
             const good = Number(sc.good_seconds || 0);
             timerText = good.toFixed(1) + "/" + required.toFixed(0) + "s";
             width = `${Math.min(100, Math.max(0, Number(sc.progress_pct || 0)))}%`;
+        } else if (protocol && protocol.state === "questionnaire_gate") {
+            timerText = "FORM";
+            width = "100%";
         } else if (!protocol) {
             timerText = "--:--";
             width = "0%";

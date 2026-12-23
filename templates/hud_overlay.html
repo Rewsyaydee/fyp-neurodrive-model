@@ -738,7 +738,9 @@
             protocol && protocol.enabled && protocol.stage_id &&
             ["running", "paused", "completed"].includes(protocol.state)
         );
-        if (segment && segment.active) {
+        if (protocol && protocol.state === "questionnaire_gate" && protocol.questionnaire_gate) {
+            $("pSegment").textContent = "QUESTIONNAIRE DUE";
+        } else if (segment && segment.active) {
             $("pSegment").textContent = String(segment.condition || "SEGMENT") + " " + mmss(segment.elapsed_s || 0);
         } else if (protocolActive) {
             const remaining = protocol.state === "paused" ? "PAUSED" : mmss(protocol.stage_remaining_s || 0);
@@ -776,8 +778,12 @@
         );
         const box = $("rSegmentBox");
         const manualActive = Boolean(segment && segment.active);
-        box.classList.toggle("idle", !manualActive && !protocolActive);
-        if (manualActive) {
+        box.classList.toggle("idle", !manualActive && !protocolActive && !(protocol && protocol.state === "questionnaire_gate"));
+        if (protocol && protocol.state === "questionnaire_gate" && protocol.questionnaire_gate) {
+            const gate = protocol.questionnaire_gate || {};
+            $("rSegmentName").textContent = "Questionnaire due: " + String(gate.label || gate.timepoint || "");
+            $("rSegmentTime").textContent = "FORM";
+        } else if (manualActive) {
             $("rSegmentName").textContent = String(segment.condition || "SEGMENT") + (segment.label ? " - " + segment.label : "");
             $("rSegmentTime").textContent = mmss(segment.elapsed_s || 0);
         } else if (protocolActive) {

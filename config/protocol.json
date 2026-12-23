@@ -314,5 +314,40 @@
     "required_good_seconds": 5.0,
     "max_wait_seconds": 30.0,
     "min_valid_fraction": 1.0
+  },
+  "questionnaire_gates": {
+    "enabled": true,
+    "gates": [
+      {
+        "timepoint": "pre_session",
+        "before_stage": "CONNECTED_BUFFER",
+        "label": "Pre-session questions",
+        "prompt": "Before we begin, please complete the short pre-session information form."
+      },
+      {
+        "timepoint": "baseline",
+        "before_stage": "HAPPY",
+        "label": "Baseline (pre-drive) questions",
+        "prompt": "Please answer these short questions about how you feel right now, before the emotion videos and driving."
+      },
+      {
+        "timepoint": "post_stress",
+        "after_driving_condition": "STRESS",
+        "label": "After stress drive",
+        "prompt": "Please answer these short questions about the drive you have just completed."
+      },
+      {
+        "timepoint": "post_calm",
+        "after_driving_condition": "CALM",
+        "label": "After calm drive",
+        "prompt": "Please answer these short questions about the drive you have just completed."
+      },
+      {
+        "timepoint": "post_session",
+        "before_stage": "COMPLETED",
+        "label": "Post-session questions",
+        "prompt": "Almost done. Please answer these final questions about the whole session."
+      }
+    ]
   }
 }

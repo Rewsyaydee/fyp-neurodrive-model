@@ -32,6 +32,7 @@ from neurodrive.artifacts import ArtifactConfig, epoch_quality
 from neurodrive.audio import StageAudioPlayer
 from neurodrive.features import CHANNELS, FeatureConfig, apply_filters, extract_epoch_features
 from neurodrive.protocol import ProtocolError, ProtocolStateMachine, load_protocol_config
+from neurodrive.questionnaires import validate_timepoint_submission
 from neurodrive.signal_gate import SignalGate
 from neurodrive.tts import SpeechQueue
 from utils.anxiety_calculator import calculate_anxiety_estimate
@@ -363,6 +364,7 @@ class LiveSessionManager:
             channel_count=len(CHANNELS),
         )
         self._signal_gate_pending = False
+        self._last_gate_key = ""
         self._eeg_recent: Deque[Tuple[float, List[Optional[float]]]] = deque(maxlen=4096)
         self._eeg_pending: List[List[Any]] = []
         self._last_eeg_batch_emit = 0.0
@@ -513,6 +515,24 @@ class LiveSessionManager:
             "samples": samples,
         }
 
+    def _record_questionnaire_gate_locked(self) -> None:
+        snapshot = self._protocol.snapshot()
+        gate = snapshot.get("questionnaire_gate")
+        if snapshot.get("state") != "questionnaire_gate" or not isinstance(gate, dict):
+            self._last_gate_key = ""
+            return
+        key = f"{gate.get('timepoint', '')}|{gate.get('opened_at_monotonic', '')}"
+        if key == self._last_gate_key:
+            return
+        self._last_gate_key = key
+        timepoint = str(gate.get("timepoint") or "").strip().upper()
+        if timepoint:
+            self._add_marker_locked(
+                f"QUESTIONNAIRE_{timepoint}_GATE",
+                label=f"next_stage={gate.get('next_stage_id', '')}",
+            )
+            self._write_metadata_locked()
+
     def _protocol_loop(self) -> None:
         while True:
             if not self._active or self._stop_event.is_set():
@@ -521,15 +541,68 @@ class LiveSessionManager:
                 self._protocol.tick()
             except Exception:
                 pass
+            with self._lock:
+                if self._active:
+                    self._record_questionnaire_gate_locked()
             self._emit_state()
             deadline = self._protocol.next_deadline()
             wait_s = 0.25
             if deadline is not None:
                 wait_s = max(0.002, min(0.25, float(deadline) - self._protocol.now()))
+            else:
+                wait_s = 0.1
             self._protocol_wake.wait(timeout=wait_s)
             self._protocol_wake.clear()
             if self._stop_event.is_set():
                 break
+
+    def save_questionnaire(
+        self,
+        timepoint: str,
+        answers: Optional[Dict[str, Any]] = None,
+        skip_reason: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Save the currently due questionnaire or log an explicit skip."""
+        timepoint_key = str(timepoint or "").strip().lower()
+        skip_text = str(skip_reason or "").strip()
+        skipped = bool(skip_reason is not None)
+        if skipped and not skip_text:
+            raise ProtocolError("A skip reason is required when skipping a questionnaire.")
+        with self._lock:
+            if not self._active:
+                raise SessionError("No active recording session.")
+            snapshot = self._protocol.snapshot()
+            gate = snapshot.get("questionnaire_gate")
+            if snapshot.get("state") != "questionnaire_gate" or not isinstance(gate, dict):
+                raise ProtocolError("No questionnaire is due right now.")
+            self._record_questionnaire_gate_locked()
+            expected = str(gate.get("timepoint") or "").strip().lower()
+            if timepoint_key != expected:
+                raise ProtocolError(f"Questionnaire due is {expected}, got {timepoint_key or '(blank)'}.")
+            cleaned: Dict[str, Any] = {}
+            if not skipped:
+                cleaned, errors = validate_timepoint_submission(expected, answers)
+                if errors:
+                    raise ProtocolError("Questionnaire incomplete: " + "; ".join(errors))
+            now_iso = _now_iso()
+            saved = self._save_questionnaire_to_labels_locked(
+                expected,
+                cleaned if not skipped else {},
+                skipped=skipped,
+                skip_reason=skip_text,
+                gate=gate,
+                now_iso=now_iso,
+            )
+            marker = f"QUESTIONNAIRE_{expected.upper()}_{'SKIPPED' if skipped else 'SAVED'}"
+            label = f"reason={skip_text}" if skipped else "complete"
+            self._add_marker_locked(marker, label=label)
+            self._write_metadata_locked()
+            if not saved:
+                raise SessionError("Could not save questionnaire labels file.")
+        self._protocol.continue_after_questionnaire(now=self._protocol.now())
+        self._protocol_wake.set()
+        self._emit_state(force=True)
+        return self.get_state()
 
     def _protocol_event_timing(self, event: Dict[str, Any]) -> Tuple[float, str]:
         """Convert an exact monotonic event boundary to LSL/host timestamps."""
@@ -864,6 +937,7 @@ class LiveSessionManager:
             self._last_eeg_batch_emit = 0.0
             self._signal_gate.reset()
             self._signal_gate_pending = False
+            self._last_gate_key = ""
             self._protocol.arm()
             self._ensure_marker_outlet_locked()
             self._add_marker_locked("SESSION_START", label="session")
@@ -935,15 +1009,7 @@ class LiveSessionManager:
         self._emit_state(force=True)
         return self.get_state()
 
-    def _write_labels_draft(self) -> bool:
-        """Write an auto-segment label draft once, without overwriting labels."""
-        session_id = self._session_id
-        if not session_id:
-            return False
-        labels_dir = self._data_dir / "labels"
-        path = labels_dir / f"{session_id}.json"
-        if path.exists():
-            return False
+    def _draft_segments_locked(self) -> List[Dict[str, Any]]:
         segments: List[Dict[str, Any]] = []
         for record in self._segments:
             condition = str(record.get("condition") or "").strip().upper()
@@ -974,8 +1040,10 @@ class LiveSessionManager:
                 stage_id = str(span.get("stage_id") or "").strip().upper()
                 if stage_id == "DRIVING_HIGH_TRAFFIC_RAIN":
                     condition = "STRESS"
+                    tags = ["heavy_traffic", "traffic_jam", "rain"]
                 elif stage_id == "DRIVING_LOW_TRAFFIC_CLEAR":
                     condition = "CALM"
+                    tags = ["calm_traffic"]
                 else:
                     continue
                 start = span.get("start_lsl")
@@ -990,23 +1058,138 @@ class LiveSessionManager:
                         "start_lsl_s": round(float(start), 6),
                         "end_lsl_s": round(float(end_value), 6),
                         "condition": condition,
-                        "tags": [],
+                        "tags": list(tags),
                         "feeling": "",
                         "notes": "Auto-draft from protocol driving markers; verify before export.",
                         "source": "auto",
                     }
                 )
         if not segments:
-            return False
+            return []
         segments.sort(key=lambda item: item["start_lsl_s"])
         for index, segment in enumerate(segments, start=1):
             segment["id"] = f"draft-{index}"
-        order = ""
-        conditions = [str(item["condition"]) for item in segments]
+        return segments
+
+    @staticmethod
+    def _condition_order_for_segments(segments: List[Dict[str, Any]]) -> str:
+        conditions = [str(item.get("condition") or "").upper() for item in segments]
         if "CALM" in conditions and "STRESS" in conditions:
-            first_calm = conditions.index("CALM")
-            first_stress = conditions.index("STRESS")
-            order = "CALM_STRESS" if first_calm < first_stress else "STRESS_CALM"
+            return "CALM_STRESS" if conditions.index("CALM") < conditions.index("STRESS") else "STRESS_CALM"
+        return ""
+
+    def _write_labels_file_locked(self, path: Path, payload: Dict[str, Any]) -> bool:
+        temp = path.with_name(path.name + ".tmp")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temp.write_text(
+                json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
+            temp.replace(path)
+            return True
+        except Exception:
+            try:
+                if temp.exists():
+                    temp.unlink()
+            except Exception:
+                pass
+            return False
+
+    def _save_questionnaire_to_labels_locked(
+        self,
+        timepoint: str,
+        answers: Dict[str, Any],
+        *,
+        skipped: bool,
+        skip_reason: str,
+        gate: Dict[str, Any],
+        now_iso: str,
+    ) -> bool:
+        session_id = self._session_id
+        if not session_id:
+            return False
+        labels_dir = self._data_dir / "labels"
+        path = labels_dir / f"{session_id}.json"
+        payload: Dict[str, Any] = {}
+        if path.exists():
+            try:
+                existing = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+                if isinstance(existing, dict):
+                    payload = existing
+            except Exception:
+                payload = {}
+        payload.setdefault("schema_version", 1)
+        payload["session_id"] = session_id
+        payload.setdefault("condition_order", "")
+        payload.setdefault("session_tags", [])
+        payload.setdefault("include", True)
+        payload.setdefault("exclude_reason", "")
+        payload.setdefault("notes", "")
+        payload.setdefault("segments", [])
+        payload.setdefault("questionnaires", {})
+        payload.setdefault("questionnaire_meta", {})
+        segments = self._draft_segments_locked()
+        if segments and not payload.get("segments"):
+            payload["segments"] = [dict(item) for item in segments]
+        if not payload.get("condition_order") and segments:
+            payload["condition_order"] = self._condition_order_for_segments(segments)
+        questionnaires = payload.get("questionnaires")
+        if not isinstance(questionnaires, dict):
+            questionnaires = {}
+        if not skipped:
+            questionnaires[timepoint] = answers
+        payload["questionnaires"] = questionnaires
+        meta = payload.get("questionnaire_meta")
+        if not isinstance(meta, dict):
+            meta = {}
+        delay = None
+        try:
+            if gate.get("opened_at_monotonic") is not None:
+                delay = round(max(0.0, time.monotonic() - float(gate["opened_at_monotonic"])), 2)
+        except (TypeError, ValueError):
+            delay = None
+        meta[timepoint] = {
+            "status": "skipped" if skipped else "complete",
+            "source": "live_gate",
+            "administered_at_iso": now_iso,
+            "trigger_stage": str(gate.get("next_stage_id") or ""),
+            "gate_opened_at_iso": str(gate.get("opened_at_iso") or ""),
+            "delay_s": delay,
+            "skip_reason": skip_reason if skipped else "",
+        }
+        payload["questionnaire_meta"] = meta
+        payload["updated_at"] = now_iso
+        return self._write_labels_file_locked(path, payload)
+
+    def _write_labels_draft(self) -> bool:
+        """Write/merge an auto-segment label draft without overwriting saved labels."""
+        session_id = self._session_id
+        if not session_id:
+            return False
+        labels_dir = self._data_dir / "labels"
+        path = labels_dir / f"{session_id}.json"
+        segments = self._draft_segments_locked()
+        if not segments:
+            return False
+        order = self._condition_order_for_segments(segments)
+        if path.exists():
+            try:
+                existing = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+            except Exception:
+                return False
+            if not isinstance(existing, dict) or existing.get("segments"):
+                return False
+            if not (
+                existing.get("session_id") == session_id
+                and "questionnaires" in existing
+                and "questionnaire_meta" in existing
+            ):
+                return False
+            existing["segments"] = segments
+            if not existing.get("condition_order") and order:
+                existing["condition_order"] = order
+            existing["updated_at"] = _now_iso()
+            return self._write_labels_file_locked(path, existing)
         payload = {
             "schema_version": 1,
             "session_id": session_id,
@@ -1019,17 +1202,11 @@ class LiveSessionManager:
                 "post-calm/post-stress STAI-6 + SAM in Review."
             ),
             "questionnaires": {},
+            "questionnaire_meta": {},
             "segments": segments,
             "updated_at": _now_iso(),
         }
-        try:
-            labels_dir.mkdir(parents=True, exist_ok=True)
-            path.write_text(
-                json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8"
-            )
-            return True
-        except Exception:
-            return False
+        return self._write_labels_file_locked(path, payload)
 
     def close(self) -> None:
         try:
@@ -1060,7 +1237,7 @@ class LiveSessionManager:
     def start_segment(self, condition: str = "CALM", label: str = "") -> Dict[str, Any]:
         with self._lock:
             self._require_active_locked()
-            if self._protocol.snapshot().get("state") in ("running", "user_paused", "paused"):
+            if self._protocol.snapshot().get("state") in ("running", "user_paused", "paused", "questionnaire_gate"):
                 raise SessionError("Manual segments are disabled while the autonomous protocol is running.")
             condition_key = self._normalise_condition(condition)
             if self._segment is not None:
@@ -1084,7 +1261,7 @@ class LiveSessionManager:
     def end_segment(self) -> Dict[str, Any]:
         with self._lock:
             self._require_active_locked()
-            if self._protocol.snapshot().get("state") in ("running", "user_paused", "paused"):
+            if self._protocol.snapshot().get("state") in ("running", "user_paused", "paused", "questionnaire_gate"):
                 raise SessionError("Manual segments are disabled while the autonomous protocol is running.")
             if self._segment is None:
                 raise SessionError("No segment is currently open.")

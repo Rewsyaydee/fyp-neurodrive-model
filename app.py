@@ -250,11 +250,48 @@ def probe_stream():
         return _error(str(exc), 500)
 
 
+@app.route("/api/questionnaire-schema")
+def questionnaire_schema_api():
+    from neurodrive.questionnaires import questionnaire_schema
+
+    return jsonify({"ok": True, "schema": questionnaire_schema()})
+
+
 @app.route("/api/protocol/config")
 def protocol_config():
     """Central protocol configuration (durations, prompts, media paths)."""
     try:
-        return jsonify({"ok": True, "config": _manager().protocol_config()})
+        from neurodrive.questionnaires import questionnaire_schema
+
+        return jsonify(
+            {
+                "ok": True,
+                "config": _manager().protocol_config(),
+                "questionnaire_schema": questionnaire_schema(),
+            }
+        )
+    except Exception as exc:
+        return _error(str(exc), 500)
+
+
+@app.route("/api/questionnaire", methods=["POST"])
+def save_live_questionnaire():
+    """Save the currently due live questionnaire gate or log an explicit skip."""
+    payload = request.get_json(silent=True) or {}
+    timepoint = str(payload.get("timepoint") or "").strip()
+    skip_reason = payload.get("skip_reason")
+    answers = payload.get("answers")
+    try:
+        state = _manager().save_questionnaire(
+            timepoint,
+            answers if isinstance(answers, dict) else {},
+            skip_reason=skip_reason if skip_reason is not None else None,
+        )
+        return jsonify(state)
+    except ProtocolError as exc:
+        return _error(str(exc), 409)
+    except SessionError as exc:
+        return _error(str(exc), 409)
     except Exception as exc:
         return _error(str(exc), 500)
 

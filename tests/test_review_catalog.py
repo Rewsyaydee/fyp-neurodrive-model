@@ -59,6 +59,89 @@ class QuestionnaireTests(unittest.TestCase):
         self.assertFalse(result["complete"])
         self.assertIn("post_stress:stai6", result["missing"])
 
+    @staticmethod
+    def _full_questionnaires():
+        return {
+            "pre_session": {
+                "pre_session_form": {
+                    "age": 25,
+                    "licence_years": 3,
+                    "drive_frequency": "Daily",
+                    "sim_experience": "None",
+                    "motion_sickness": "Mild",
+                    "health_change": "No",
+                    "discomfort": "No",
+                    "consent_ack": "Yes",
+                }
+            },
+            "baseline": {
+                "stai6": [1, 1, 1, 1, 1, 1],
+                "sam": {"valence": 7, "arousal": 3},
+                "ssq": [0] * 10,
+            },
+            "post_calm": {
+                "stai6": [1, 1, 1, 1, 1, 1],
+                "sam": {"valence": 7, "arousal": 4},
+                "nasa_tlx": {"mental": 30, "physical": 30, "temporal": 30, "performance": 10, "effort": 30, "frustration": 20},
+                "post_condition": {"stress_rating": 2, "demand_vs_normal": 2, "realism": 4, "engagement": 4, "control": 4, "monitoring": 3},
+            },
+            "post_stress": {
+                "stai6": [3, 3, 3, 3, 3, 3],
+                "sam": {"valence": 3, "arousal": 8},
+                "nasa_tlx": {"mental": 80, "physical": 60, "temporal": 70, "performance": 40, "effort": 80, "frustration": 70},
+                "post_condition": {"stress_rating": 8, "demand_vs_normal": 5, "realism": 4, "engagement": 5, "control": 3, "monitoring": 8},
+            },
+            "post_session": {
+                "ssq": [1, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+                "post_session": {"overall": 4, "comfort": 4, "tired": 3, "motivation": 4},
+            },
+        }
+
+    def test_schema_includes_pre_session_and_short_discomfort_checklist(self):
+        schema = q.questionnaire_schema()
+        ids = [tp["id"] for tp in schema["timepoints"]]
+        self.assertEqual(ids, ["pre_session", "baseline", "post_calm", "post_stress", "post_session"])
+        ssq = schema["instruments"]["ssq"]
+        self.assertIn("short form", ssq["label"].lower())
+        self.assertIn("not the full validated ssq", ssq["note"].lower())
+        self.assertEqual(len(ssq["items"]), 10)
+
+    def test_schedule_completeness_and_meta(self):
+        data = self._full_questionnaires()
+        schedule = q.schedule_completeness(data, {})
+        self.assertTrue(schedule["complete"])
+        self.assertEqual(schedule["missing"], [])
+        self.assertTrue(q.required_completeness(data)["complete"])
+        meta = {
+            "baseline": {"status": "complete", "source": "live_gate", "administered_at_iso": "2026-01-01T10:00:00"},
+            "post_calm": {"status": "skipped", "source": "live_gate", "skip_reason": "time_pressure"},
+        }
+        schedule = q.schedule_completeness(data, meta)
+        self.assertFalse(schedule["complete"])
+        self.assertEqual(schedule["skipped"], ["post_calm"])
+        self.assertTrue(q.required_completeness(data)["complete"])
+        rows = q.flatten_questionnaires(data, meta)
+        by_tp = {row["timepoint"]: row for row in rows}
+        self.assertEqual(by_tp["pre_session"]["pre_age"], 25)
+        self.assertEqual(by_tp["baseline"]["source"], "live_gate")
+        self.assertEqual(by_tp["post_calm"]["status"], "skipped")
+        self.assertEqual(by_tp["post_calm"]["skip_reason"], "time_pressure")
+
+    def test_validate_timepoint_submission(self):
+        data = self._full_questionnaires()
+        incomplete, errors = q.validate_timepoint_submission(
+            "baseline", {"stai6": [1, 1, 1, 1, 1, 1]}
+        )
+        self.assertTrue(incomplete)
+        self.assertTrue(errors)
+        complete, errors = q.validate_timepoint_submission("baseline", data["baseline"])
+        self.assertTrue(complete)
+        self.assertEqual(errors, [])
+        _, errors = q.validate_timepoint_submission("pre_session", {"age": 20})
+        self.assertTrue(any("Pre-session" in error for error in errors))
+        _, errors = q.validate_timepoint_submission("unknown", {})
+        self.assertTrue(errors)
+
 
 class CatalogTests(unittest.TestCase):
     def setUp(self):
@@ -242,6 +325,19 @@ class CatalogTests(unittest.TestCase):
         manifest = sc.build_manifest(data_dir=self.data_dir, write=False)
         s02 = next(item for item in manifest["sessions"] if item["id"] == "S02")
         self.assertEqual(s02["status"], "empty")
+
+    def test_questionnaire_meta_roundtrip_in_session_detail(self):
+        payload = self._labels_payload()
+        payload["questionnaire_meta"] = {
+            "baseline": {"status": "complete", "source": "live_gate", "administered_at_iso": "2026-01-01T10:02:00"}
+        }
+        cleaned, errors = sc.save_labels("S01", payload, self.taxonomy, labels_dir=self.labels)
+        self.assertEqual(errors, [])
+        self.assertEqual(cleaned["questionnaire_meta"]["baseline"]["source"], "live_gate")
+        detail = sc.session_detail("S01", data_dir=self.data_dir)
+        self.assertEqual(detail["questionnaires"]["meta"]["baseline"]["status"], "complete")
+        self.assertIn("baseline", detail["questionnaires"]["status"])
+        self.assertIn("schedule", detail["questionnaires"])
 
     def test_actual_session_names_displayed_while_export_aliases_remain(self):
         s01_meta_path = self.raw / "S01_session.json"

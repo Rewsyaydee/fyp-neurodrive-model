@@ -107,6 +107,8 @@ def test_config() -> Dict[str, Any]:
     config = copy.deepcopy(load_protocol_config())
     config["tts"]["enabled"] = False
     config["audio"]["enabled"] = False
+    if isinstance(config.get("questionnaire_gates"), dict):
+        config["questionnaire_gates"]["enabled"] = False
     return config
 
 
@@ -1229,6 +1231,76 @@ class ProtocolLiveSessionTests(unittest.TestCase):
             self.assertEqual(row["stage_index"], "")
         finally:
             manager.close()
+
+
+class ProtocolQuestionnaireGateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.clock = FakeClock(5000.0)
+        config = test_config()
+        config["questionnaire_gates"]["enabled"] = True
+        self.completed: List[bool] = []
+        self.sm = ProtocolStateMachine(
+            config,
+            clock=self.clock,
+            on_complete=lambda: self.completed.append(True),
+        )
+
+    def _advance(self, seconds: float) -> None:
+        self.clock.advance(seconds - 0.02)
+        self.sm.tick()
+        self.clock.advance(0.02)
+        self.sm.tick()
+
+    def test_questionnaire_gates_follow_actual_session_order(self) -> None:
+        self.sm.arm()
+        self.sm.stream_connected()
+        snapshot = self.sm.snapshot()
+        self.assertEqual(snapshot["state"], "questionnaire_gate")
+        self.assertEqual(snapshot["questionnaire_gate"]["timepoint"], "pre_session")
+        self.assertEqual(snapshot["stage_id"], "")
+        self.assertFalse(snapshot["can_next"])
+        with self.assertRaises(ProtocolError):
+            self.sm.next_stage()
+        self.sm.continue_after_questionnaire()
+        snapshot = self.sm.snapshot()
+        self.assertEqual(snapshot["state"], "running")
+        self.assertEqual(snapshot["stage_id"], "CONNECTED_BUFFER")
+
+        gates: List[str] = []
+        guard = 0
+        while not self.completed and guard < 80:
+            guard += 1
+            snapshot = self.sm.snapshot()
+            if snapshot["state"] == "questionnaire_gate":
+                gates.append(snapshot["questionnaire_gate"]["timepoint"])
+                self.sm.continue_after_questionnaire()
+                continue
+            if snapshot["stage_id"] == "COMPLETED":
+                break
+            stage = self.sm.stage_by_id[snapshot["stage_id"]]
+            if snapshot["state"] == "paused":
+                self.sm.start_scenario(snapshot["stage_id"])
+                continue
+            duration = stage.get("duration_s")
+            self.assertIsNotNone(duration)
+            self._advance(float(duration))
+
+        self.assertEqual(gates, ["baseline", "post_stress", "post_calm", "post_session"])
+        self.assertTrue(self.completed)
+        self.assertEqual(self.sm.snapshot()["state"], "completed")
+
+    def test_pre_session_gate_returns_to_waiting_on_stream_drop(self) -> None:
+        self.sm.arm()
+        self.sm.stream_connected()
+        self.assertEqual(self.sm.snapshot()["state"], "questionnaire_gate")
+        self.sm.stream_disconnected()
+        snapshot = self.sm.snapshot()
+        self.assertEqual(snapshot["state"], "waiting_for_stream")
+        self.assertIsNone(snapshot["questionnaire_gate"])
+        self.sm.stream_connected()
+        snapshot = self.sm.snapshot()
+        self.assertEqual(snapshot["state"], "questionnaire_gate")
+        self.assertEqual(snapshot["questionnaire_gate"]["timepoint"], "pre_session")
 
 
 class ProtocolApiTests(unittest.TestCase):

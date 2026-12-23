@@ -11,6 +11,16 @@
 > licence terms for each instrument before data collection (see the table
 > below). Label every completed form with the participant ID only — never a
 > name, phone number, or IC number.
+>
+> **Digital collection note (NeuroDrive app).** The live dashboard prompts these
+> forms at the administered timepoints: pre-session Form A before the protocol,
+> baseline after the resting eye-baseline blocks and before emotion videos /
+> driving, post-stress/post-calm immediately after each drive buffer, and
+> post-session before completion. A gate must be submitted or explicitly skipped
+> with a logged reason. The 10-item SSQ-style checklist is labelled
+> **“Simulator discomfort checklist (short form)”** in the app and exports; it
+> is an adaptation, **not** the full validated SSQ. See `docs/PROTOCOL.md` and
+> `docs/REVIEW_DASHBOARD.md`.
 
 ## Permission and citation notes
 

@@ -2,6 +2,7 @@
 {% block title %}Session Review · NeuroDrive Review{% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='plotly.min.js') }}"></script>
+<script src="/assets/questionnaire.js"></script>
 <script>
 (function () {
   "use strict";
@@ -12,7 +13,9 @@
   let schema = null;
   let working = [];
   let pendingStart = null;
-  let activeTab = "baseline";
+  let activeTab = "pre_session";
+  let questionnaireControllers = {};
+  let questionnaireOrder = [];
 
   /* ---------------------------------------------------------------- */
   /* Small helpers                                                     */
@@ -116,6 +119,10 @@
       : ((q.good_pct === undefined || q.good_pct === null) ? "—" : Number(q.good_pct).toFixed(0) + "%");
     const conds = s.conditions || {};
     const condText = Object.keys(conds).filter((key) => conds[key] > 0).map((key) => condMeta(key).short + " " + ND.fmtMMSS(conds[key])).join(" · ") || "no segments";
+    const qsched = (detail.questionnaires && detail.questionnaires.schedule) || null;
+    const scheduleNote = qsched
+      ? (qsched.complete ? "all scheduled forms done" : (qsched.skipped && qsched.skipped.length ? "skipped: " + qsched.skipped.join(", ") : "missing: " + (qsched.missing || []).join(", ")))
+      : (s.questionnaire_complete ? "post-calm + post-stress" : (s.questionnaire_missing || []).slice(0, 2).join(", "));
     $("s-stats").innerHTML = [
       statCard("Duration", ND.fmtMMSS(s.duration_s), ND.fmtDuration(s.duration_s)),
       statCard("EEG quality", qualityText, cleanText + " rows all 4 channels clean"),
@@ -123,7 +130,7 @@
       statCard("G29 telemetry", String((s.counts && s.counts.telemetry) || 0), s.availability.telemetry ? "rows logged" : "no telemetry file"),
       statCard("Driving events", String((s.counts && s.counts.events) || 0), "hard brake / steer / lift-off"),
       statCard("Segments", String(s.segment_count || 0), s.segments_source === "saved" ? "saved labels" : (s.segments_source === "auto" ? "auto from markers" : "none")),
-      statCard("Questionnaires", s.questionnaire_complete ? "Complete" : "Missing", s.questionnaire_complete ? "post-calm + post-stress" : (s.questionnaire_missing || []).slice(0, 2).join(", ")),
+      statCard("Questionnaires", s.questionnaire_complete ? "Required OK" : "Required missing", scheduleNote),
       statCard("Conditions", '<span style="font-size:13px;">' + ND.escapeHtml(condText) + '</span>', "")
     ].join("");
   }
@@ -148,7 +155,9 @@
   function renderMeta() {
     const s = detail.summary;
     $("meta-alias").value = s.alias || "";
-    $("meta-condition-order").value = s.condition_order || "";
+    const detectedOrder = detail.detected_condition_order || "";
+    const savedOrder = s.condition_order || "";
+    $("meta-condition-order").value = savedOrder || detectedOrder || "";
     $("meta-include").checked = s.include !== false;
     $("meta-exclude-reason").value = s.exclude_reason || "";
     $("meta-exclude-reason").disabled = $("meta-include").checked;
@@ -182,6 +191,18 @@
   }
 
   function renderSegments() {
+    const suggestion = $("segment-suggestion");
+    if (suggestion) {
+      if (detail.segments_source === "auto" && working.length) {
+        suggestion.innerHTML = '<div class="q-time-banner warn"><div><b>Detected from protocol markers</b> — ' +
+          working.length + ' segment(s) ready. Review or edit, then click <b>Accept detected segments</b> (saves labels).</div>' +
+          '<button class="btn small primary" type="button" id="accept-auto-segments">Accept detected segments</button></div>';
+        const acceptBtn = $("accept-auto-segments");
+        if (acceptBtn) acceptBtn.addEventListener("click", () => saveLabels());
+      } else {
+        suggestion.innerHTML = "";
+      }
+    }
     const container = $("segments");
     if (!working.length) {
       container.innerHTML = '<div class="empty-state" style="padding:20px;">No segments yet.<br><span class="small">Add a segment, or click the timeline twice to mark start and end.</span></div>';
@@ -443,230 +464,246 @@
   }
 
   /* ---------------------------------------------------------------- */
-  /* Questionnaires                                                    */
+  /* Questionnaires (guided, chronological, friendly)                  */
   /* ---------------------------------------------------------------- */
-  const Q_SCALE_LABELS = ["Not at all", "Somewhat", "Moderately so", "Very much so"];
+  function tpSchema(id) {
+    return (schema.timepoints || []).find((tp) => tp.id === id) || null;
+  }
+
+  function orderedQuestionnaireTimepoints() {
+    const lookup = {};
+    (schema.timepoints || []).forEach((tp) => { lookup[tp.id] = tp; });
+    const order = String(
+      (detail && (detail.detected_condition_order || detail.summary.condition_order)) || ""
+    ).trim().toUpperCase();
+    const driveIds = order === "CALM_STRESS" ? ["post_calm", "post_stress"] : ["post_stress", "post_calm"];
+    const ids = ["pre_session", "baseline", ...driveIds, "post_session"];
+    const ordered = ids.map((id) => lookup[id]).filter(Boolean);
+    (schema.timepoints || []).forEach((tp) => {
+      if (!ordered.includes(tp)) ordered.push(tp);
+    });
+    return ordered;
+  }
+
+  function cleanIso(iso) {
+    return String(iso || "").replace("T", " ").slice(0, 19);
+  }
+
+  function statusClass(status) {
+    if (status === "complete") return "ok";
+    if (status === "skipped") return "warn";
+    if (status === "partial") return "warn";
+    return "bad";
+  }
+
+  function statusGlyph(status) {
+    if (status === "complete") return "?";
+    if (status === "skipped") return "?";
+    if (status === "partial") return "?";
+    return "!";
+  }
+
+  function questionnaireBannerHtml(tp, tpMeta, statusInfo) {
+    const status = (statusInfo && statusInfo.status) || "missing";
+    const parts = [];
+    if (status === "skipped") {
+      const when = tpMeta.administered_at_iso ? " at " + cleanIso(tpMeta.administered_at_iso) : "";
+      const why = tpMeta.skip_reason ? " ? reason: " + ND.escapeHtml(tpMeta.skip_reason) : "";
+      parts.push("<b>Skipped</b>" + ND.escapeHtml(when) + why);
+    } else if (status === "complete") {
+      if (tpMeta.source === "live_gate") {
+        const when = tpMeta.administered_at_iso ? " at " + cleanIso(tpMeta.administered_at_iso) : "";
+        parts.push("<b>Saved during session</b>" + ND.escapeHtml(when) + " ? timing verified");
+      } else if (tpMeta.source === "review_backfill") {
+        const when = tpMeta.administered_at_iso ? " at " + cleanIso(tpMeta.administered_at_iso) : "";
+        parts.push("<b>Backfilled in Review</b>" + ND.escapeHtml(when) + " ? timing not verified");
+      } else {
+        const when = tpMeta.administered_at_iso ? " ? " + cleanIso(tpMeta.administered_at_iso) : "";
+        parts.push("<b>Completed</b>" + ND.escapeHtml(when) + (tpMeta.administered_at_iso ? "" : " ? imported / no timing metadata"));
+      }
+      if (tpMeta.edited_in_review_at_iso) {
+        parts.push("Edited in Review at " + ND.escapeHtml(cleanIso(tpMeta.edited_in_review_at_iso)));
+      }
+    } else if (status === "partial") {
+      parts.push("<b>Partly completed</b> ? finish the remaining required items.");
+    } else {
+      const required = (schema.required_timepoints || []).includes(tp.id);
+      parts.push("<b>" + (required ? "Required for analysis" : "Not completed") + "</b> ? " + (required ? "missing" : "part of the complete session schedule"));
+    }
+    if (tp.when) parts.push("When: " + ND.escapeHtml(tp.when));
+    return parts.map((line) => "<div>" + line + "</div>").join("");
+  }
+
+  function switchQuestionnaireTab(tpId) {
+    if (!questionnaireOrder.includes(tpId)) return;
+    activeTab = tpId;
+    document.querySelectorAll("#q-tabs .tab-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.tp === tpId);
+    });
+    document.querySelectorAll("#q-panels .tab-panel").forEach((panel) => {
+      panel.classList.toggle("active", panel.dataset.tp === tpId);
+    });
+    document.querySelectorAll("#q-progress .q-progress-step").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.qGo === tpId);
+    });
+  }
 
   function renderQuestionnaires() {
-    const raw = (detail.questionnaires && detail.questionnaires.raw) || {};
+    const q = detail.questionnaires || {};
+    const raw = q.raw || {};
+    const meta = q.meta || {};
+    const statusMap = q.status || {};
+    const ordered = orderedQuestionnaireTimepoints();
+    questionnaireOrder = ordered.map((tp) => tp.id);
+    questionnaireControllers = {};
+    if (!questionnaireOrder.includes(activeTab)) activeTab = questionnaireOrder[0] || "pre_session";
+
+    const progress = $("q-progress");
+    if (progress) {
+      progress.innerHTML = '<div class="q-schedule-head">Questionnaire schedule (complete in this order)</div>' +
+        '<div class="q-progress-grid">' + ordered.map((tp) => {
+          const status = (statusMap[tp.id] && statusMap[tp.id].status) || "missing";
+          const metaText = status === "complete" ? "Done" : status === "skipped" ? "Skipped" : status === "partial" ? "Partial" : "Missing";
+          return '<button type="button" class="q-progress-step ' + statusClass(status) + '" data-q-go="' + ND.escapeHtml(tp.id) + '">' +
+            '<span class="q-step-dot">' + statusGlyph(status) + '</span>' +
+            '<span class="q-step-copy"><b>' + ND.escapeHtml(tp.short_label || tp.label) + '</b><small>' + metaText + '</small></span></button>';
+        }).join("") + "</div>";
+      progress.querySelectorAll("[data-q-go]").forEach((btn) => {
+        btn.addEventListener("click", function () { switchQuestionnaireTab(this.dataset.qGo); });
+      });
+    }
+
     const tabs = $("q-tabs");
     const panels = $("q-panels");
     tabs.innerHTML = "";
     panels.innerHTML = "";
-    schema.timepoints.forEach((tp, tpIndex) => {
-      const tRaw = raw[tp.id] || {};
+    ordered.forEach((tp, index) => {
+      const statusInfo = statusMap[tp.id] || { status: "missing" };
+      const tpMeta = meta[tp.id] && typeof meta[tp.id] === "object" ? meta[tp.id] : {};
+      const status = statusInfo.status || "missing";
       const tab = document.createElement("button");
       tab.type = "button";
       tab.className = "tab-btn" + (tp.id === activeTab ? " active" : "");
       tab.dataset.tp = tp.id;
-      tab.textContent = tp.label;
-      tab.addEventListener("click", function () {
-        activeTab = tp.id;
-        tabs.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tp === activeTab));
-        panels.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.dataset.tp === activeTab));
-        updateScores();
-      });
+      tab.innerHTML = ND.escapeHtml(tp.short_label || tp.label) +
+        ' <span class="q-tab-badge ' + statusClass(status) + '">' + statusGlyph(status) + "</span>";
+      tab.addEventListener("click", function () { switchQuestionnaireTab(tp.id); });
       tabs.appendChild(tab);
+
       const panel = document.createElement("div");
       panel.className = "tab-panel" + (tp.id === activeTab ? " active" : "");
       panel.dataset.tp = tp.id;
-      tp.instruments.forEach((instId) => {
-        panel.appendChild(buildInstrument(tp, instId, tRaw[instId]));
-      });
-      panels.appendChild(panel);
-    });
-    panels.oninput = updateScores;
-    panels.onchange = updateScores;
-    updateScores();
-  }
 
-  function scaleSelect(name, min, max, value) {
-    let html = '<select name="' + ND.escapeHtml(name) + '"><option value="">—</option>';
-    for (let v = min; v <= max; v += 1) {
-      html += '<option value="' + v + '"' + (Number(value) === v ? " selected" : "") + ">" + v + "</option>";
-    }
-    return html + "</select>";
-  }
+      const banner = document.createElement("div");
+      banner.className = "q-time-banner " + statusClass(status);
+      banner.innerHTML = questionnaireBannerHtml(tp, tpMeta, statusInfo);
+      panel.appendChild(banner);
 
-  function buildInstrument(tp, instId, rawValue) {
-    const inst = schema.instruments[instId];
-    const wrap = document.createElement("div");
-    wrap.className = "instrument";
-    const labels = tp.instrument_labels || {};
-    wrap.innerHTML = "<h4>" + ND.escapeHtml(labels[instId] || inst.label) + "</h4>" +
-      (inst.note ? '<div class="inst-note">' + ND.escapeHtml(inst.note) + "</div>" : "");
-    const body = document.createElement("div");
-    if (inst.type === "items") {
-      const values = Array.isArray(rawValue) ? rawValue : [];
-      const scale = inst.scale;
-      const scaleLabels = inst.scale_labels || scale.map(String);
-      inst.items.forEach((text, index) => {
-        const row = document.createElement("div");
-        row.className = "q-row";
-        let opts = "";
-        scale.forEach((value, vIndex) => {
-          const checked = Number(values[index]) === value;
-          opts += '<label class="q-opt num" title="' + ND.escapeHtml(scaleLabels[vIndex] || String(value)) + '">' +
-            '<input type="radio" name="q_' + tp.id + "_" + instId + "_" + index + '" value="' + value + '"' + (checked ? " checked" : "") + ">" +
-            "<span>" + value + "</span></label>";
-        });
-        row.innerHTML = "<div>" + ND.escapeHtml(text) + '</div><div class="q-options">' + opts + "</div>";
-        body.appendChild(row);
-      });
-      if (instId === "ssq") {
-        const legend = document.createElement("div");
-        legend.className = "inst-note";
-        legend.textContent = "0 = None, 1 = Slight, 2 = Moderate, 3 = Severe. Flag any item rated 2 or 3.";
-        body.appendChild(legend);
+      const formHost = document.createElement("div");
+      formHost.className = "q-form-host";
+      panel.appendChild(formHost);
+
+      const nav = document.createElement("div");
+      nav.className = "side-actions q-step-actions";
+      if (index > 0) {
+        const prev = document.createElement("button");
+        prev.type = "button";
+        prev.className = "btn small";
+        prev.textContent = "? Previous";
+        prev.addEventListener("click", function () { switchQuestionnaireTab(ordered[index - 1].id); });
+        nav.appendChild(prev);
       }
-    } else if (inst.type === "scales") {
-      inst.scales.forEach((scale) => {
-        const value = rawValue && rawValue[scale.id] !== undefined ? Number(rawValue[scale.id]) : null;
-        const row = document.createElement("div");
-        row.className = "q-row";
-        let opts = "";
-        for (let v = scale.min; v <= scale.max; v += 1) {
-          const title = v === scale.min ? scale.min_label : (v === scale.max ? scale.max_label : (v === Math.round((scale.min + scale.max) / 2) ? scale.mid_label : String(v)));
-          opts += '<label class="q-opt num" title="' + ND.escapeHtml(title || "") + '">' +
-            '<input type="radio" name="q_' + tp.id + "_" + instId + "_" + scale.id + '" value="' + v + '"' + (value === v ? " checked" : "") + ">" +
-            "<span>" + v + "</span></label>";
+      const nextTp = index < ordered.length - 1 ? ordered[index + 1].id : null;
+      const saveNext = document.createElement("button");
+      saveNext.type = "button";
+      saveNext.className = "btn primary q-save-next-btn";
+      saveNext.textContent = nextTp ? "Save & next ?" : "Save questionnaires";
+      saveNext.addEventListener("click", function () { saveLabels(nextTp); });
+      nav.appendChild(saveNext);
+      panel.appendChild(nav);
+      panels.appendChild(panel);
+
+      if (window.NeuroQuestionnaire) {
+        try {
+          questionnaireControllers[tp.id] = window.NeuroQuestionnaire.render(
+            formHost,
+            tp.id,
+            schema,
+            raw[tp.id] || null,
+            { intro: tp.when ? "When to complete: " + tp.when : "" }
+          );
+        } catch (error) {
+          formHost.innerHTML = '<div class="error-box">Could not build this form: ' + ND.escapeHtml(error.message || String(error)) + "</div>";
         }
-        row.innerHTML = "<div><b>" + ND.escapeHtml(scale.label) + "</b><div class='dim tiny'>" + ND.escapeHtml(scale.min_label) + " (" + scale.min + ") → " + ND.escapeHtml(scale.max_label) + " (" + scale.max + ")</div></div><div class='q-options'>" + opts + "</div>";
-        body.appendChild(row);
-      });
-    } else if (inst.type === "sliders") {
-      const values = rawValue && typeof rawValue === "object" ? rawValue : {};
-      inst.items.forEach((item) => {
-        const value = values[item.id] !== undefined && values[item.id] !== null ? Number(values[item.id]) : null;
-        const row = document.createElement("div");
-        row.className = "q-row";
-        row.innerHTML = "<div><b>" + ND.escapeHtml(item.label) + "</b><div class='dim tiny'>" + ND.escapeHtml(item.hint || "") + " (" + inst.min + "–" + inst.max + ")</div></div>" +
-          '<div class="q-scale-row"><input type="number" class="q-num" name="q_' + tp.id + "_" + instId + "_" + item.id + '" min="' + inst.min + '" max="' + inst.max + '" step="5" value="' + (value === null ? "" : value) + '" placeholder="—" style="width:90px;"></div>';
-        body.appendChild(row);
-      });
-    } else if (inst.type === "fields") {
-      const values = rawValue && typeof rawValue === "object" ? rawValue : {};
-      inst.fields.forEach((field) => {
-        const value = values[field.id] !== undefined && values[field.id] !== null ? values[field.id] : "";
-        const row = document.createElement("div");
-        row.className = "q-row";
-        const name = "q_" + tp.id + "_" + instId + "_" + field.id;
-        if (field.type === "text") {
-          row.innerHTML = "<div>" + ND.escapeHtml(field.label) + '</div><div><input type="text" name="' + name + '" value="' + ND.escapeHtml(value) + '" style="width:100%;"></div>';
-        } else if (field.max - field.min <= 10) {
-          row.innerHTML = "<div><b>" + ND.escapeHtml(field.label) + "</b><div class='dim tiny'>" + field.min + " = " + ND.escapeHtml(field.min_label || "") + " → " + field.max + " = " + ND.escapeHtml(field.max_label || "") + "</div></div><div>" + scaleSelect(name, field.min, field.max, value) + "</div>";
-        } else {
-          row.innerHTML = "<div>" + ND.escapeHtml(field.label) + '</div><div><input type="number" class="q-num" name="' + name + '" min="' + field.min + '" max="' + field.max + '" value="' + ND.escapeHtml(value) + '" style="width:90px;"></div>';
-        }
-        body.appendChild(row);
-      });
-    }
-    wrap.appendChild(body);
-    return wrap;
+      } else {
+        formHost.innerHTML = '<div class="error-box">Questionnaire renderer failed to load. Refresh the page.</div>';
+      }
+    });
   }
 
   function collectQuestionnaires() {
     const result = {};
-    schema.timepoints.forEach((tp) => {
-      const tpData = {};
-      tp.instruments.forEach((instId) => {
-        const inst = schema.instruments[instId];
-        const prefix = "q_" + tp.id + "_" + instId + "_";
-        if (instId === "stai6") {
-          tpData.stai6 = inst.items.map((_, index) => {
-            const el = document.querySelector('input[name="' + prefix + index + '"]:checked');
-            return el ? Number(el.value) : null;
-          });
-        } else if (instId === "sam") {
-          const obj = {};
-          inst.scales.forEach((scale) => {
-            const el = document.querySelector('input[name="' + prefix + scale.id + '"]:checked');
-            obj[scale.id] = el ? Number(el.value) : null;
-          });
-          tpData.sam = obj;
-        } else if (instId === "nasa_tlx") {
-          const obj = {};
-          inst.items.forEach((item) => {
-            const el = document.querySelector('[name="' + prefix + item.id + '"]');
-            const num = el && el.value !== "" ? Number(el.value) : null;
-            obj[item.id] = Number.isFinite(num) ? num : null;
-          });
-          tpData.nasa_tlx = obj;
-        } else if (instId === "ssq") {
-          tpData.ssq = inst.items.map((_, index) => {
-            const el = document.querySelector('input[name="' + prefix + index + '"]:checked');
-            if (!el) return null;
-            const num = Number(el.value);
-            return Number.isFinite(num) ? num : null;
-          });
-        } else if (inst.type === "scales" || inst.type === "fields") {
-          const obj = {};
-          (inst.scales || inst.fields).forEach((field) => {
-            const el = document.querySelector('[name="' + prefix + field.id + '"]');
-            if (!el) { obj[field.id] = null; return; }
-            if (field.type === "text" || el.tagName === "INPUT" && el.type === "text") {
-              obj[field.id] = el.value.trim();
-            } else if (el.value === "") {
-              obj[field.id] = null;
-            } else {
-              const num = Number(el.value);
-              obj[field.id] = Number.isFinite(num) ? num : null;
-            }
-          });
-          tpData[instId] = obj;
-        }
-      });
-      result[tp.id] = tpData;
+    const existingRaw = (detail.questionnaires && detail.questionnaires.raw) || {};
+    questionnaireOrder.forEach((tpId) => {
+      const controller = questionnaireControllers[tpId];
+      result[tpId] = controller ? controller.read() : (existingRaw[tpId] || {});
     });
     return result;
   }
 
-  function scoreStai(values) {
-    if (!Array.isArray(values) || values.length < 6 || values.slice(0, 6).some((v) => v === null || v === undefined)) return { complete: false, raw: null, normalized: null };
-    const scored = values.slice(0, 6).map((v, i) => ([0, 3, 4].includes(i) ? 5 - v : v));
-    const raw = scored.reduce((a, b) => a + b, 0);
-    return { complete: true, raw: raw, normalized: Math.round(raw * 20 / 6 * 100) / 100 };
-  }
-  function scoreSsq(values) {
-    if (!Array.isArray(values) || values.length < 10 || values.slice(0, 10).some((v) => v === null || v === undefined)) return { complete: false, total: null, anyFlag: false };
-    const total = values.slice(0, 10).reduce((a, b) => a + b, 0);
-    const flagged = values.slice(0, 10).filter((v) => v >= 2).length;
-    return { complete: true, total: total, anyFlag: flagged > 0 };
-  }
-  function scoreTlx(values) {
-    if (!values) return null;
-    const vals = Object.values(values).filter((v) => v !== null && v !== undefined);
-    if (vals.length !== 6) return null;
-    return Math.round(vals.reduce((a, b) => a + b, 0) / 6 * 100) / 100;
+  function hasQuestionnaireAnswers(answers) {
+    if (!answers || typeof answers !== "object") return false;
+    return Object.keys(answers).some((instId) => {
+      const value = answers[instId];
+      if (value === null || value === undefined || value === "") return false;
+      if (Array.isArray(value)) return value.some((v) => v !== null && v !== undefined && v !== "");
+      if (typeof value === "object") {
+        return Object.keys(value).some((key) => value[key] !== null && value[key] !== undefined && value[key] !== "");
+      }
+      return true;
+    });
   }
 
-  function updateScores() {
-    if (!schema) return;
-    const collected = collectQuestionnaires();
-    const tp = schema.timepoints.find((item) => item.id === activeTab) || schema.timepoints[0];
-    const scores = detail.questionnaires && detail.questionnaires.scores ? detail.questionnaires.scores[tp.id] : null;
-    const data = collected[tp.id] || {};
-    const chips = [];
-    if (tp.instruments.includes("stai6")) {
-      const stai = scoreStai(data.stai6);
-      chips.push('<span class="q-score">STAI-6 raw<b>' + (stai.complete ? stai.raw + " / 24" : "—") + '</b></span>');
-      chips.push('<span class="q-score">STAI-6 norm<b>' + (stai.complete ? stai.normalized : "—") + '</b></span>');
-    }
-    if (tp.instruments.includes("sam")) {
-      const sam = data.sam || {};
-      chips.push('<span class="q-score">SAM valence<b>' + (sam.valence !== null && sam.valence !== undefined ? sam.valence : "—") + '</b></span>');
-      chips.push('<span class="q-score">SAM arousal<b>' + (sam.arousal !== null && sam.arousal !== undefined ? sam.arousal : "—") + '</b></span>');
-    }
-    if (tp.instruments.includes("nasa_tlx")) {
-      const tlx = scoreTlx(data.nasa_tlx);
-      chips.push('<span class="q-score">NASA-TLX mean<b>' + (tlx === null ? "—" : tlx) + '</b></span>');
-    }
-    if (tp.instruments.includes("ssq")) {
-      const ssq = scoreSsq(data.ssq);
-      chips.push('<span class="q-score">SSQ-style total<b>' + (ssq.complete ? ssq.total + " / 30" : "—") + '</b></span>');
-      if (ssq.complete) chips.push('<span class="q-score" style="' + (ssq.anyFlag ? "border-color:rgba(248,113,113,.45);color:#f87171;" : "") + '">Flagged items ≥2<b>' + (ssq.anyFlag ? "yes" : "no") + '</b></span>');
-    }
-    $("q-scores").innerHTML = chips.join("");
+  function collectQuestionnaireMeta(collected) {
+    const existing = (detail.questionnaires && detail.questionnaires.meta) || {};
+    const existingRaw = (detail.questionnaires && detail.questionnaires.raw) || {};
+    const result = {};
+    questionnaireOrder.forEach((tpId) => {
+      const previous = existing[tpId] && typeof existing[tpId] === "object" ? Object.assign({}, existing[tpId]) : null;
+      const answers = (collected && collected[tpId]) || {};
+      if (previous && previous.status === "skipped") {
+        result[tpId] = previous;
+        return;
+      }
+      if (!hasQuestionnaireAnswers(answers)) {
+        if (previous) result[tpId] = previous;
+        return;
+      }
+      if (!previous) {
+        const controller = questionnaireControllers[tpId];
+        const complete = controller && typeof controller.isComplete === "function" ? controller.isComplete() : true;
+        result[tpId] = {
+          status: complete ? "complete" : "partial",
+          source: "review_backfill",
+          administered_at_iso: new Date().toISOString()
+        };
+        return;
+      }
+      const changed = JSON.stringify(existingRaw[tpId] || {}) !== JSON.stringify(answers);
+      const currentController = questionnaireControllers[tpId];
+      const isNowComplete = currentController && typeof currentController.isComplete === "function" ? currentController.isComplete() : true;
+      if (changed && previous.source === "live_gate") {
+        previous.edited_in_review_at_iso = new Date().toISOString();
+      }
+      if (changed && !previous.source) {
+        previous.source = "review_backfill";
+        if (!previous.administered_at_iso) previous.administered_at_iso = new Date().toISOString();
+      }
+      if (isNowComplete) previous.status = "complete";
+      else if (previous.status !== "skipped") previous.status = "partial";
+      result[tpId] = previous;
+    });
+    return result;
   }
 
   /* ---------------------------------------------------------------- */
@@ -685,6 +722,7 @@
       notes: seg.notes,
       source: seg.source || "manual"
     }));
+    const collected = collectQuestionnaires();
     return {
       alias: $("meta-alias").value.trim(),
       condition_order: $("meta-condition-order").value,
@@ -693,7 +731,8 @@
       session_tags: tags,
       notes: $("meta-notes").value,
       segments: segments,
-      questionnaires: collectQuestionnaires()
+      questionnaires: collected,
+      questionnaire_meta: collectQuestionnaireMeta(collected)
     };
   }
 
@@ -706,16 +745,17 @@
     renderHeader(); renderStats(); renderFlags(); renderMeta(); renderSegments(); renderQuestionnaires(); renderTimeline();
   }
 
-  async function saveLabels() {
+  async function saveLabels(nextTab) {
     setSaveMessage("");
-    const buttons = document.querySelectorAll(".save-btn");
+    const buttons = document.querySelectorAll(".save-btn, .q-save-next-btn");
     buttons.forEach((b) => { b.disabled = true; });
     try {
       const data = await ND.api("/api/session/" + encodeURIComponent(SESSION_ID) + "/labels", { method: "POST", body: collectPayload() });
-      setSaveMessage("Labels saved.", "ok");
-      ND.toast("Labels saved", "ok");
-      activeTab = activeTab || "baseline";
+      setSaveMessage("Labels and questionnaires saved.", "ok");
+      ND.toast("Saved", "ok");
+      if (nextTab) activeTab = nextTab;
       applyDetail(data.detail);
+      if (nextTab) switchQuestionnaireTab(activeTab);
     } catch (error) {
       const extra = error.data && error.data.errors ? error.data.errors.join(" · ") : "";
       setSaveMessage((error.message || "Could not save") + (extra && extra !== error.message ? " — " + extra : ""), "error");
@@ -750,7 +790,7 @@
     addSegment(start, Math.min(duration || start + 60, start + 60), "CALM");
   });
   $("meta-include").addEventListener("change", function () { $("meta-exclude-reason").disabled = this.checked; });
-  document.querySelectorAll(".save-btn").forEach((btn) => btn.addEventListener("click", saveLabels));
+  document.querySelectorAll(".save-btn").forEach((btn) => btn.addEventListener("click", () => saveLabels()));
   ["toggle-bands", "toggle-controls", "toggle-events"].forEach((id) => $(id).addEventListener("change", renderTimeline));
 
   function setSideTab(name) {
@@ -820,6 +860,7 @@
         </div>
         <button class="btn small" id="add-segment-btn" type="button">+ Add segment</button>
       </div>
+      <div id="segment-suggestion"></div>
       <div id="segments"></div>
       <div class="side-actions">
         <button class="btn primary save-btn" type="button">Save labels</button>
@@ -829,9 +870,9 @@
 
     <div class="card side-panel" data-side-panel="questionnaires" id="questionnaires-card">
       <h2>Questionnaires</h2>
-      <div class="card-sub">STAI-6, SAM, NASA-TLX, SSQ-style and post-condition ratings. Scores update live and are saved with the labels.</div>
+      <div class="card-sub">Complete in session order: Pre-session → Baseline → after each drive (calm/stress in the order driven) → Post-session. Live answers show “timing verified”; answers entered here are flagged as backfilled in Review. Values save with the labels.</div>
+      <div class="q-progress" id="q-progress"></div>
       <div class="tabs" id="q-tabs"></div>
-      <div class="q-scores" id="q-scores"></div>
       <div id="q-panels"></div>
       <div class="side-actions">
         <button class="btn primary save-btn" type="button">Save labels &amp; questionnaires</button>

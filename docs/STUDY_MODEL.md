@@ -47,7 +47,7 @@ Outputs in `data/processed/study_v1/`:
 | File | Contents |
 | --- | --- |
 | `dataset.csv` | One row per 2-s epoch (1-s step): `participant_alias`, `condition_order`, `segment_id`, `condition`, `label_2class`, `label_3class`, epoch and segment times, quality/artifact fields, and the 29 pre-specified features |
-| `questionnaires.csv` | Flattened scored questionnaires per participant and timepoint |
+| `questionnaires.csv` | Flattened scored questionnaires per participant and timepoint, including pre-session Form A fields, timing metadata (`status`, `source`, `administered_at_iso`, `skip_reason`), and optional open-text fields; the `ssq_total`/`ssq_any_flag` columns are the short simulator-discomfort checklist, not the full SSQ |
 | `driving_metrics.csv` | G29-based metrics per participant and condition (steering reversal rate, throttle/brake SD, event counts, coverage) |
 | `manifest.json` | SHA-256 of each file, row counts, label counts, per-condition valid epochs, exclusions, settings |
 | `per_session/<alias>_features.csv` | Raw per-session epoch output |

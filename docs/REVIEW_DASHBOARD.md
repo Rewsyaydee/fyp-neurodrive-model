@@ -52,10 +52,14 @@ In simple mode:
 - **Session labels**: export alias (pseudonymous, used in exports), condition
   order (`Calm -> Stress` / `Stress -> Calm`), include/exclude + reason, session
   tags, notes.
-- **Questionnaires**: tabs for Baseline, Post-calm, Post-stress, Post-session
-  with STAI-6, SAM, NASA-TLX, SSQ-style checklist, post-condition and
-  post-session questions. Scores update live; values are saved with the labels.
-- **Save labels** writes `data/labels/<session>.json`; raw files stay untouched.
+- **Questionnaires in Review** are now a chronological guided checklist/wizard using the shared friendly form renderer:
+  - **Pre-session** Form A (demographics/driving & simulator experience/motion sickness/caffeine/sleep/health/comfort/consent check; pseudonymous only),
+  - **Baseline (pre-drive)** STAI-6 + SAM + short simulator-discomfort checklist,
+  - **After calm drive** and **After stress drive** (shown in the actual order driven; STAI-6, SAM, NASA-TLX, post-condition ratings + optional open questions),
+  - **Post-session** short simulator-discomfort checklist + Form G (plus optional open questions).
+  Each step shows a status/time banner (`Saved during session — timing verified`, `Backfilled in Review — timing not verified`, `Skipped with reason`, or `Missing`). Large labeled choice buttons and sliders replace tiny numeric controls; values save with the labels and in `questionnaire_meta`.
+- **Questionnaire gates in the live dashboard:** the protocol pauses at the scheduled moments and shows a modal; the researcher submits the form or explicitly skips it with a reason before the protocol continues. Markers: `QUESTIONNAIRE_<TIMEPOINT>_GATE`, `..._SAVED`, `..._SKIPPED`. Live answers are saved straight into `data/labels/<session>.json` with timing metadata.
+- **Save labels** writes `data/labels/<session>.json`; raw files stay untouched. Detected protocol segments are shown with an **Accept detected segments** one-click action and condition order is auto-filled from markers.
 
 ### 3. Compare (`/compare`)
 Only sessions with status **Ready** are included:
