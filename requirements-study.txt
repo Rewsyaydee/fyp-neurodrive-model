@@ -5,3 +5,5 @@
 # pygame is only needed for tools/g29_logger.py (fallback G29 input logging).
 # pylsl, numpy, scipy, Flask, and Flask-SocketIO are already in requirements.txt.
 pygame>=2.6.0,<3
+# Wavelet features for analysis/wavelet_study.py (MFCC uses numpy/scipy/sklearn)
+PyWavelets>=1.8,<2
