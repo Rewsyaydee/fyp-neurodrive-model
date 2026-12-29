@@ -34,6 +34,15 @@ from neurodrive.features import CHANNELS, FeatureConfig, apply_filters, extract_
 from neurodrive.protocol import ProtocolError, ProtocolStateMachine, load_protocol_config
 from neurodrive.questionnaires import validate_timepoint_submission
 from neurodrive.signal_gate import SignalGate
+from neurodrive.signal_health import analyze_signal_diagnostics
+from neurodrive.signal_profile import (
+    ATHENA_LEGACY_PROFILE,
+    PROFILE_ENV,
+    allows_three_of_four,
+    is_athena_stream_name,
+    normalize_profile,
+    profile_from_env,
+)
 from neurodrive.tts import SpeechQueue
 from utils.anxiety_calculator import anxiety_label, calculate_anxiety_estimate
 
@@ -316,6 +325,7 @@ class LiveSessionManager:
         speech_queue: Optional[SpeechQueue] = None,
         protocol_clock: Optional[Callable[[], float]] = None,
         audio_player: Optional[Any] = None,
+        signal_profile: Optional[str] = None,
     ):
         self._data_dir = Path(data_dir)
         self._raw_dir = self._data_dir / "raw"
@@ -361,14 +371,11 @@ class LiveSessionManager:
         self._current_protocol_span: Optional[Dict[str, Any]] = None
         self._boundary_lsl_cache: Dict[float, float] = {}
         self._boundary_host_cache: Dict[float, str] = {}
-        signal_cfg = self._protocol_config.get("signal_check") or {}
-        self._signal_gate = SignalGate(
-            enabled=bool(signal_cfg.get("enabled", True)),
-            required_good_seconds=signal_cfg.get("required_good_seconds", 5.0),
-            max_wait_seconds=signal_cfg.get("max_wait_seconds", 30.0),
-            min_valid_fraction=signal_cfg.get("min_valid_fraction", 1.0),
-            channel_count=len(CHANNELS),
+        self._signal_profile_explicit = signal_profile is not None or PROFILE_ENV in os.environ
+        self._signal_profile = normalize_profile(
+            signal_profile if signal_profile is not None else profile_from_env()
         )
+        self._signal_gate = self._make_signal_gate()
         self._signal_gate_pending = False
         self._last_gate_key = ""
         self._anxiety_history: Deque[float] = deque(maxlen=5)
@@ -423,6 +430,32 @@ class LiveSessionManager:
         self._last_metadata_write = 0.0
         self._last_feature_monotonic = 0.0
         self._shutdown_callback: Optional[Callable[[], None]] = None
+
+    def _make_signal_gate(self) -> SignalGate:
+        if self._signal_profile == ATHENA_LEGACY_PROFILE:
+            return SignalGate(
+                enabled=False,
+                required_good_seconds=0.0,
+                max_wait_seconds=0.0,
+                min_valid_fraction=1.0,
+                channel_count=len(CHANNELS),
+            )
+        signal_cfg = self._protocol_config.get("signal_check") or {}
+        return SignalGate(
+            enabled=bool(signal_cfg.get("enabled", True)),
+            required_good_seconds=signal_cfg.get("required_good_seconds", 5.0),
+            max_wait_seconds=signal_cfg.get("max_wait_seconds", 30.0),
+            min_valid_fraction=signal_cfg.get("min_valid_fraction", 1.0),
+            channel_count=len(CHANNELS),
+        )
+
+    def _set_signal_profile_locked(self, profile: str) -> None:
+        normalized = normalize_profile(profile)
+        if normalized == self._signal_profile:
+            return
+        self._signal_profile = normalized
+        self._signal_gate = self._make_signal_gate()
+        self._signal_gate_pending = False
 
     # ------------------------------------------------------------------
     # Public configuration and lifecycle
@@ -504,7 +537,11 @@ class LiveSessionManager:
         self._emit_state(force=True)
         return self.get_state()
 
-    def recent_eeg(self, seconds: float = EEG_RECENT_SECONDS) -> Dict[str, Any]:
+    def recent_eeg(
+        self,
+        seconds: float = EEG_RECENT_SECONDS,
+        filtered: bool = False,
+    ) -> Dict[str, Any]:
         with self._lock:
             sample_rate = float(self._sample_rate)
             items = list(self._eeg_recent)
@@ -516,9 +553,30 @@ class LiveSessionManager:
             [round(timestamp, 6), *values]
             for timestamp, values in items
         ]
+        filtered_applied = False
+        if filtered and samples and sample_rate > 0:
+            try:
+                timestamps = [row[0] for row in samples]
+                matrix = np.asarray(
+                    [
+                        [np.nan if value is None else float(value) for value in row[1:5]]
+                        for row in samples
+                    ],
+                    dtype=float,
+                ).T
+                if matrix.shape[1] >= 32 and np.all(np.isfinite(matrix)):
+                    display = apply_filters(matrix, sample_rate, self._feature_config)
+                    samples = [
+                        [timestamps[index], *[round(float(value), 4) for value in display[:, index]]]
+                        for index in range(len(timestamps))
+                    ]
+                    filtered_applied = True
+            except Exception:
+                filtered_applied = False
         return {
             "sample_rate": sample_rate,
             "channels": list(EEG_CHANNEL_LABELS),
+            "filtered": filtered_applied,
             "samples": samples,
         }
 
@@ -1466,6 +1524,12 @@ class LiveSessionManager:
                 indices = self._select_channel_indices(labels, channel_count)
 
                 with self._lock:
+                    if (
+                        not self._signal_profile_explicit
+                        and is_athena_stream_name(stream_name)
+                        and self._signal_profile != ATHENA_LEGACY_PROFILE
+                    ):
+                        self._set_signal_profile_locked(ATHENA_LEGACY_PROFILE)
                     self._stream_name = stream_name
                     self._stream_type = stream_type
                     self._sample_rate = sample_rate
@@ -1656,7 +1720,9 @@ class LiveSessionManager:
                     CHANNELS,
                     self._artifact_config,
                     raw_epoch=raw_epoch,
+                    usable_min_channels=3 if allows_three_of_four(self._signal_profile) else None,
                 )
+                diagnostics = analyze_signal_diagnostics(raw_epoch, sample_rate)
             except Exception:
                 return
 
@@ -1739,6 +1805,11 @@ class LiveSessionManager:
                 "bad_reasons": "; ".join(quality.get("bad_reasons") or []),
                 "channel_quality": dict(quality.get("channel_quality", {})),
                 "channel_reasons": dict(quality.get("channel_reasons") or {}),
+                "signal_profile": self._signal_profile,
+                "signal_usable": bool(quality.get("usable", False)),
+                "signal_diagnostics": diagnostics,
+                "signal_issue": diagnostics.get("issue", "ok"),
+                "signal_hint": diagnostics.get("hint", ""),
                 "heart_rate": 0.0,
                 "heart_rate_available": False,
                 "stream_name": self._stream_name,
@@ -1968,6 +2039,7 @@ class LiveSessionManager:
                 "recent_markers": list(self._recent_markers)[-25:],
                 "protocol": self._protocol.snapshot(),
                 "signal_check": self._signal_gate.snapshot(),
+                "signal_profile": self._signal_profile,
             }
 
     def _duration_from_metadata(self) -> float:
@@ -1984,6 +2056,7 @@ class LiveSessionManager:
         return {
             "schema_version": SCHEMA_VERSION,
             "app": "NeuroDrive dashboard",
+            "signal_profile": self._signal_profile,
             "session": {
                 "id": self._session_id,
                 "display_name": self._display_name,

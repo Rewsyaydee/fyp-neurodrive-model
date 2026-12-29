@@ -388,7 +388,8 @@ def eeg_recent():
         except (TypeError, ValueError):
             seconds = 10.0
         seconds = max(0.5, min(30.0, seconds))
-        return jsonify({"ok": True, **_manager().recent_eeg(seconds)})
+        filtered = str(request.args.get("filtered", "")).strip().lower() in {"1", "true", "yes", "on"}
+        return jsonify({"ok": True, **_manager().recent_eeg(seconds, filtered=filtered)})
     except Exception as exc:
         return _error(str(exc), 500)
 

@@ -410,6 +410,29 @@
     #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
     #toast.error { border-color: rgba(255, 107, 129, 0.55); color: #ffc2cb; }
 </style>
+<link rel="stylesheet" href="/static/neurodrive-theme.css">
+<style>
+    :root {
+        --panel: rgba(13, 13, 30, 0.94);
+        --panel-2: rgba(255, 255, 255, 0.065);
+        --line: rgba(242, 242, 242, 0.14);
+        --text: #f2f2f2;
+        --muted: rgba(242, 242, 242, 0.74);
+        --accent: #8f8fff;
+        --ok: #3fd68a;
+        --warn: #f2c230;
+        --bad: #ff8080;
+        --radius: 15px;
+    }
+    .card { box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); }
+    .dot.ok, .dot.warn, .dot.bad { box-shadow: none; }
+    .gauge-unit, .p-head, .p-foot, .r-sub, .r-rec .cap, .r-method,
+    .r-spark-head, .r-section-title, .ch, .marker-list, .stat-name { font-size: 11px; }
+    .p-sub { font-size: 12px; }
+    .label-pill { font-size: 12px; }
+    .band { font-size: 11px; }
+    .segment-box { font-size: 12px; }
+</style>
 </head>
 <body data-mode="participant">
 
@@ -702,9 +725,19 @@
             : ((data && num(data.signal_quality) !== null) ? fmt(data.signal_quality, 0) : "--");
 
         const signalCheck = state.full && state.full.signal_check;
+        const issueHints = {
+            mains_clipping: "Mains clipping: unplug chargers, run on battery",
+            mains: "Line noise: move away from chargers/power strips",
+            clipping: "Amplifier clipping: unplug chargers, check contact"
+        };
+        const issueHint = data && issueHints[data.signal_issue] ? issueHints[data.signal_issue] : "";
         let hintText = "Muse EEG \u00b7 qEEG estimate";
-        if (badField.length) {
+        if (badField.length && issueHint) {
+            hintText = "Signal warning: " + issueHint;
+        } else if (badField.length) {
             hintText = "Signal warning: " + badField.join(", ") + " \u2014 adjust headset";
+        } else if (issueHint) {
+            hintText = "Signal notice: " + issueHint;
         } else if (signalCheck && signalCheck.enabled && signalCheck.started === true && !signalCheck.passed) {
             hintText = "Signal check " + Number(signalCheck.good_seconds || 0).toFixed(1) + "/" +
                 Number(signalCheck.required_good_seconds || 0).toFixed(0) + " s";

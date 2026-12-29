@@ -34,6 +34,7 @@ from .questionnaires import (
     score_session,
     timepoint_status,
 )
+from .signal_profile import allows_three_of_four, signal_profile_from_meta
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "data"
@@ -377,8 +378,20 @@ def load_features(session_id: str, raw_dir: Path = RAW_DIR) -> List[Dict[str, An
     return features
 
 
-def _feature_is_valid(item: Dict[str, Any]) -> bool:
-    """Return True when live epoch quality had no bad channels."""
+def _feature_is_valid(item: Dict[str, Any], allow_three_of_four: bool = False) -> bool:
+    """Return True when live epoch quality passes the active signal profile."""
+    if allow_three_of_four:
+        valid_channels = item.get("valid_channel_count")
+        if valid_channels is not None:
+            try:
+                return int(float(valid_channels)) >= 3
+            except (TypeError, ValueError):
+                pass
+        quality = item.get("signal_quality")
+        try:
+            return quality is not None and float(quality) >= MIN_GOOD_FEATURE_PCT
+        except (TypeError, ValueError):
+            return False
     artifact = item.get("artifact_flag")
     if artifact is not None:
         try:
@@ -736,7 +749,10 @@ def _session_end_lsl(
     return max(values) if values else None
 
 
-def _feature_quality(features: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _feature_quality(
+    features: List[Dict[str, Any]],
+    allow_three_of_four: bool = False,
+) -> Dict[str, Any]:
     if not features:
         return {
             "rows": 0,
@@ -755,7 +771,9 @@ def _feature_quality(features: List[Dict[str, Any]]) -> Dict[str, Any]:
         label = item.get("anxiety_label") or "unknown"
         labels[label] = labels.get(label, 0) + 1
     good = sum(1 for value in qualities if value >= MIN_GOOD_FEATURE_PCT)
-    valid = sum(1 for item in features if _feature_is_valid(item))
+    valid = sum(
+        1 for item in features if _feature_is_valid(item, allow_three_of_four=allow_three_of_four)
+    )
     return {
         "rows": len(features),
         "mean": round(sum(qualities) / len(qualities), 1) if qualities else None,
@@ -778,14 +796,21 @@ def _events_between(events: List[Dict[str, Any]], start: float, end: float) -> D
     return counts
 
 
-def _segment_stats(segment: Dict[str, Any], features: List[Dict[str, Any]], events: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _segment_stats(
+    segment: Dict[str, Any],
+    features: List[Dict[str, Any]],
+    events: List[Dict[str, Any]],
+    allow_three_of_four: bool = False,
+) -> Dict[str, Any]:
     start = float(segment["start_lsl_s"])
     end = float(segment["end_lsl_s"])
     inside = [item for item in features if start <= item["timestamp_lsl_s"] <= end]
     anxieties = [item["anxiety"] for item in inside if item.get("anxiety") is not None]
     qualities = [item["signal_quality"] for item in inside if item.get("signal_quality") is not None]
     good = sum(1 for value in qualities if value >= MIN_GOOD_FEATURE_PCT)
-    valid = sum(1 for item in inside if _feature_is_valid(item))
+    valid = sum(
+        1 for item in inside if _feature_is_valid(item, allow_three_of_four=allow_three_of_four)
+    )
     return {
         "duration_s": round(end - start, 1),
         "feature_rows": len(inside),
@@ -858,6 +883,7 @@ def effective_segments(
 ) -> Dict[str, Any]:
     taxonomy = taxonomy or load_taxonomy()
     meta = load_session_json(session_id, raw_dir)
+    relaxed = allows_three_of_four(signal_profile_from_meta(meta))
     markers = load_markers(session_id, raw_dir)
     features = load_features(session_id, raw_dir)
     events = load_game_events(session_id, raw_dir)
@@ -878,7 +904,9 @@ def effective_segments(
         item.setdefault("feeling", "")
         item.setdefault("notes", "")
         item.setdefault("source", "saved" if source == "saved" else "auto")
-        item["stats"] = _segment_stats(item, features, events)
+        item["stats"] = _segment_stats(
+            item, features, events, allow_three_of_four=relaxed
+        )
         item["start_rel_s"] = round(float(item["start_lsl_s"]) - start_lsl, 3)
         item["end_rel_s"] = round(float(item["end_lsl_s"]) - start_lsl, 3)
         enriched.append(item)
@@ -945,7 +973,10 @@ def summarize_session(
         "game_events": bool(events),
         "session_json": bool(meta),
     }
-    quality = _feature_quality(features)
+    signal_profile = signal_profile_from_meta(meta)
+    relaxed_signal = allows_three_of_four(signal_profile)
+    quality = _feature_quality(features, allow_three_of_four=relaxed_signal)
+    quality_gate_pct = quality["good_pct"] if relaxed_signal else quality["valid_pct"]
 
     auto, _ = auto_segments(meta, markers, start_lsl, taxonomy)
     if "segments" in labels and isinstance(labels.get("segments"), list):
@@ -988,11 +1019,14 @@ def summarize_session(
         flag("unclosed_segment", f"{len(unclosed)} unclosed segment marker(s)", "warning")
     if not labeled:
         flag("no_labels", "No labelled segments yet", "warning")
-    if features and quality["valid_pct"] < MIN_GOOD_FEATURE_PCT:
+    if features and quality_gate_pct < MIN_GOOD_FEATURE_PCT:
+        if relaxed_signal:
+            detail = f"Only {quality_gate_pct:.0f}% of feature rows had quality >= 70"
+        else:
+            detail = f"Only {quality_gate_pct:.0f}% of feature rows had all 4 channels clean"
         flag(
             "low_quality",
-            f"Only {quality['valid_pct']:.0f}% of feature rows had all 4 channels clean "
-            f"(mean score {quality['mean'] if quality['mean'] is not None else 0:.0f})",
+            detail + f" (mean score {quality['mean'] if quality['mean'] is not None else 0:.0f})",
             "warning",
         )
     if duration_s and duration_s < MIN_CONDITION_SECONDS:
@@ -1030,7 +1064,7 @@ def summarize_session(
         blocking = (
             calm_s < MIN_CONDITION_SECONDS
             or stress_s < MIN_CONDITION_SECONDS
-            or (quality["valid_pct"] < MIN_GOOD_FEATURE_PCT)
+            or (quality_gate_pct < MIN_GOOD_FEATURE_PCT)
             or not q_complete["complete"]
             or bool(unclosed)
         )
@@ -1064,6 +1098,7 @@ def summarize_session(
             "events": len(events),
             "telemetry": tele_rows,
         },
+        "signal_profile": signal_profile,
         "quality": {
             "mean": quality["mean"],
             "good_pct": quality["good_pct"],
@@ -1071,6 +1106,7 @@ def summarize_session(
             "valid_epochs": quality["valid_epochs"],
             "anxiety_mean": quality["anxiety_mean"],
             "anxiety_max": quality["anxiety_max"],
+            "gate_pct": quality_gate_pct,
         },
         "conditions": condition_seconds,
         "segments_source": segments_source,
@@ -1251,6 +1287,8 @@ def session_detail(
     summary = summarize_session(session_id, alias, taxonomy, raw_dir, labels_dir)
 
     meta = load_session_json(session_id, raw_dir)
+    signal_profile = signal_profile_from_meta(meta)
+    relaxed_signal = allows_three_of_four(signal_profile)
     markers = load_markers(session_id, raw_dir)
     features = load_features(session_id, raw_dir)
     events = load_game_events(session_id, raw_dir)
@@ -1265,7 +1303,10 @@ def session_detail(
         "anxiety": [item.get("anxiety") for item in features],
         "anxiety_reliable": [item.get("anxiety_reliable") for item in features],
         "quality": [item.get("signal_quality") for item in features],
-        "valid": [1 if _feature_is_valid(item) else 0 for item in features],
+        "valid": [
+            1 if _feature_is_valid(item, allow_three_of_four=relaxed_signal) else 0
+            for item in features
+        ],
         "bad_channels": [item.get("bad_channels") or "" for item in features],
         "delta": [item.get("delta") for item in features],
         "theta": [item.get("theta") for item in features],
@@ -1348,6 +1389,7 @@ def session_detail(
         "meta": {
             "session": meta.get("session") or {},
             "stream": meta.get("stream") or {},
+            "signal_profile": signal_profile,
             "counts": meta.get("counts") or {},
             "files": sorted(
                 path.name

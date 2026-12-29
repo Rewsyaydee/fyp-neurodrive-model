@@ -26,6 +26,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from analysis.build_features import build_session_features, load_taxonomy  # noqa: E402
+from analysis.mfcc_study import COMPLETE_QUESTIONNAIRE  # noqa: E402
 from neurodrive import questionnaires as q  # noqa: E402
 from neurodrive import session_catalog as sc  # noqa: E402
 
@@ -158,7 +159,7 @@ def main() -> int:
     lines.append("")
     lines.append("## Session inventory")
     lines.append("")
-    lines.append("| Alias | Session | Status | Calm s | Stress s | Live all-4 clean % | Offline valid epochs | Q required | Q full schedule |")
+    lines.append("| Alias | Session | Status | Calm s | Stress s | Live valid % | Offline valid epochs | Q required | Q full schedule |")
     lines.append("|---|---|---|---:|---:|---:|---|---|---|")
     for item in summaries:
         off = item.get("_offline") or []
@@ -185,11 +186,15 @@ def main() -> int:
     lines.append("")
     lines.append("## Questionnaire descriptive results")
     lines.append("")
-    lines.append("Descriptive only (all complete new sessions; N=4). No significance claims.")
+    complete_q_ids = [sid for sid in COMPLETE_QUESTIONNAIRE if sid in labels_by_session]
+    lines.append(
+        f"Descriptive only (all complete-questionnaire study sessions; N={len(complete_q_ids)}). "
+        "No significance claims."
+    )
     lines.append("")
     lines.append("| Session | Baseline STAI | Stress STAI | Calm STAI | Stress arousal | Calm arousal | Stress valence | Calm valence | Stress rating stress/calm |")
     lines.append("|---|---:|---:|---:|---:|---:|---:|---:|---|")
-    for sid in ["aiman", "jemansyahmadi", "syahmiwajdi_2", "Mansur"]:
+    for sid in complete_q_ids:
         labels = labels_by_session.get(sid) or {}
         qd = labels.get("questionnaires") or {}
         def _stai(tp: str) -> str:
@@ -209,9 +214,9 @@ def main() -> int:
     lines.append("")
     lines.append("## Notes")
     lines.append("")
-    lines.append("- Segment labels for the four complete new sessions were repaired from actual protocol markers (see `tools/repair_label_segments.py`); existing data were not invented.")
-    lines.append("- New live questionnaires were saved at the correct gates with `questionnaire_meta` timestamps and `source: live_gate`.")
-    lines.append("- `SIGNAL_CHECK_OVERRIDE` was used in all new completed sessions; future sessions should not override the signal gate until all four channels are clean.")
+    lines.append("- Segment labels come from the saved session labels (auto-segmented from actual protocol markers; see `tools/repair_label_segments.py`); no data were invented.")
+    lines.append("- Live questionnaires were saved at the timed gates with `questionnaire_meta` timestamps and `source: live_gate`.")
+    lines.append("- Avoid `SIGNAL_CHECK_OVERRIDE` in future sessions; do not override the signal gate until all four channels are clean.")
     lines.append("- The live anxiety estimate is a quality-aware, clean-channel median heuristic with smoothing; it is **not** a trained or clinically validated anxiety model.")
     lines.append("")
     report_path = reports_dir / "study_readiness_report.md"

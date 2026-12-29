@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from unittest.mock import patch
 
 from tools.session_runner import StreamManager
 
@@ -460,6 +462,22 @@ class StartStreamConfigTests(unittest.TestCase):
         self.assertEqual(parse_sensors("bogus"), ["EEG"])
         self.assertEqual(parse_sensors("EEG"), ["EEG"])
         self.assertEqual(parse_sensors("EEG, accgyro"), ["EEG", "ACCGYRO"])
+
+    def test_athena_launcher_selects_legacy_signal_profile(self) -> None:
+        from tools import start_stream
+
+        old = os.environ.pop("NEURODRIVE_SIGNAL_PROFILE", None)
+        try:
+            with patch.object(start_stream, "find_openmuse", return_value="OpenMuse"), patch.object(
+                start_stream, "run", return_value=0
+            ):
+                self.assertEqual(start_stream.main(), 0)
+            self.assertEqual(os.environ.get("NEURODRIVE_SIGNAL_PROFILE"), "athena_legacy")
+        finally:
+            if old is None:
+                os.environ.pop("NEURODRIVE_SIGNAL_PROFILE", None)
+            else:
+                os.environ["NEURODRIVE_SIGNAL_PROFILE"] = old
 
     def test_env_flag(self) -> None:
         from tools.start_stream import env_flag

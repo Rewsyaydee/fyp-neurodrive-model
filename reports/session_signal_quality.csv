@@ -1,0 +1,16 @@
+session,encoding,line_noise_ratio,line_noise_hz,max_clip_pct,issues
+Mansur,unipolar,19.1,50.0,33.6,"mains, mains_clipping"
+ailhakim,unipolar,14.4,50.0,21.3,"clipping, mains, mains_clipping"
+aiman,unipolar,57.1,50.0,41.4,mains_clipping
+aliya,unipolar,22.1,50.0,43.0,"mains, mains_clipping"
+dhina,unipolar,38.4,50.0,0.0,mains
+fatehbotakrotu,unipolar,16.7,50.0,0.0,mains
+imranbetulmunshi,unipolar,36.3,50.0,36.7,"mains, mains_clipping"
+irdhina,unipolar,19.8,50.0,73.6,"mains, mains_clipping"
+jemansyahmadi,unipolar,38.5,50.0,45.1,"clipping, mains_clipping"
+khadijah,unipolar,42.1,50.0,0.0,mains
+mainmin,unipolar,18.5,50.0,0.2,mains
+nadia,unipolar,49.2,50.0,53.7,"clipping, mains, mains_clipping"
+pojey,unipolar,60.7,50.0,39.1,"mains, mains_clipping"
+salsabila,unipolar,32.4,50.0,40.8,"mains, mains_clipping"
+syahmiwajdi_2,unipolar,6.5,50.0,41.4,"mains, mains_clipping"

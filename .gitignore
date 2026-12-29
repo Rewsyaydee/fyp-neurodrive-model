@@ -30,10 +30,18 @@ data/raw/
 data/processed/
 data/labels/
 data/metadata/
+data/external/
 # Generated participant-level study outputs (keep local; never publish per-epoch data)
 artifacts/mfcc_study/
 artifacts/wavelet_study/
 artifacts/mfcc_study_4ch/
+artifacts/qeeg_study/
+artifacts/external_study/
+artifacts/external_study_ptp300/
+artifacts/emotion_classifier_study/
+artifacts/emotion_classifier_study_ptp*/
+artifacts/emotion_classifier_local_only/
+artifacts/run_history/
 study/private/
 study/*_filled*
 study/*_completed*

@@ -43,7 +43,7 @@ Muse headset
 5. **tools/session_runner.py** - shared lifecycle owner for dashboard, stream,
    HUD, and bridge.
 6. **tools/start_stream.py** - Muse S Athena / OpenMuse preflight + runner.
-7. **tools/start_muselsl.py** - Muse 2 / legacy Muse preflight + runner.
+7. **tools/start_muselsl.py** - Muse 2 / original Muse S preflight + runner.
 8. **tools/hud_overlay.py** - PySide6 transparent, click-through HUD window.
 9. **tools/game_event_bridge.py** - G29 event detection + continuous control
    logging.
@@ -206,7 +206,7 @@ fyp-neurodrive-model/
 - Flask, Flask-SocketIO
 - pylsl (LSL streaming)
 - numpy, scipy, scikit-learn, pandas, matplotlib (EEG processing and study model)
-- muselsl (Muse 2 / legacy Muse)
+- muselsl (Muse 2 / original Muse S)
 - OpenMuse (Muse S Athena)
 - PySide6 + pygame (HUD overlay and G29 bridge)
 - Plotly.js (vendored in `review_assets/plotly.min.js`; no CDN at runtime)

@@ -148,6 +148,16 @@ class ArtifactTests(unittest.TestCase):
         self.assertIn("amplitude", record["channel_reasons"]["TP10"])
         self.assertEqual(record["channel_reasons"].get("AF7", []), [])
 
+    def test_usable_min_channels_supports_three_of_four_profile(self) -> None:
+        epoch = make_epoch()
+        epoch[0] = sine(500.0, 10.0)
+        strict = epoch_quality(epoch, CHANNELS, ArtifactConfig())
+        relaxed = epoch_quality(epoch, CHANNELS, ArtifactConfig(), usable_min_channels=3)
+        self.assertEqual(strict["valid_channel_count"], 3)
+        self.assertFalse(strict["usable"])
+        self.assertTrue(relaxed["usable"])
+        self.assertEqual(relaxed["bad_channels"], ["AF7"])
+
 
 if __name__ == "__main__":
     unittest.main()

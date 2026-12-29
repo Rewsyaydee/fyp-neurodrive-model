@@ -54,7 +54,7 @@ Exclusive fullscreen hides every overlay window, including this one.
 
 Double-click `START_NEURODRIVE.bat`:
 
-1. Choose `2` for Muse S Athena (or `1` for Muse 2 / legacy Muse).
+1. Choose `2` for Muse S Athena, or `1` for Muse 2 / original Muse S.
 2. Enter the session ID, e.g. `P01_S01`; press Enter to use a timestamp.
 3. Turn on the headset and press Enter. The launcher waits for
    `Muse stream detected`, starts the session automatically, then starts the HUD

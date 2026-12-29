@@ -104,6 +104,10 @@ def main() -> int:
         print(f"  {sys.executable} -m pip install https://github.com/DominiqueMakowski/OpenMuse/zipball/main")
         return 1
 
+    # Muse S Athena (OpenMuse) uses the legacy, less strict collection profile:
+    # no 5 s all-4 preflight block and 3-of-4-channel epoch usability.
+    os.environ.setdefault("NEURODRIVE_SIGNAL_PROFILE", "athena_legacy")
+
     scan_enabled = env_flag("NEURODRIVE_ATHENA_SCAN", True)
     auto_address = env_flag("NEURODRIVE_ATHENA_AUTO_ADDRESS", True)
     manager = StreamManager(
@@ -124,6 +128,8 @@ def main() -> int:
     print(f"OpenMuse: {openmuse_cmd}")
     print(f"Headset : {HEADSET_ADDRESS or '(auto-discover)'}")
     print(f"Sensors : {', '.join(SENSORS)}")
+    print(f"Signal profile: {os.environ.get('NEURODRIVE_SIGNAL_PROFILE', 'athena_legacy')} "
+          "(no all-4 preflight block; 3-of-4 usable)")
     if scan_enabled:
         mode = "auto-pick first found" if auto_address else "configured address only"
         print(f"Bluetooth scan: enabled ({mode})")

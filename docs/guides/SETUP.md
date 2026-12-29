@@ -1,15 +1,27 @@
 # NeuroDrive Setup Guide
 
 ## Hardware
-- Muse 2 headband (device name: `Muse-2474`, MAC: `00:55:DA:B8:24:74`)
-- Optional: Muse S Athena headband (MAC: `00:55:DA:BB:C4:8E`, device: `MuseS-C48E`)
+- Muse 2 or original Muse S headband (Bluetooth name `Muse-XXXX` or `MuseS-XXXX`)
+- Optional: Muse S Athena headband (Gen 3, Bluetooth name `MuseS-XXXX` with the Athena protocol)
 - Windows 11 laptop with Bluetooth 4.0+
+
+If you are unsure which Muse S generation you have, run option `1` first. If it
+is actually a Muse S Athena, use option `2`; OpenMuse on an original Muse S
+connects but reports missing Athena EEG characteristics.
+
+## IMPORTANT: avoid 50 Hz mains clipping
+
+Do not wear a charging headset. If all four channels show large ±1000 µV waves
+and the dashboard reports amplitude on every channel, unplug the headset and
+laptop chargers, run the laptop on battery, move away from power strips, and
+retest. A 50 Hz notch cannot recover a clipped amplifier input. See
+`docs/MUSE_CONNECTION.md` for the full checklist and diagnostics.
 
 ## IMPORTANT: Do NOT pair the headband in Windows Bluetooth settings
 muselsl and OpenMuse connect directly via Python BLE. If Windows has the
 headband paired, the connection can fail. If it is currently paired, go to:
-Settings -> Bluetooth & devices -> find `Muse-2474` or `MuseS-C48E` ->
-three dots -> Remove device.
+Settings -> Bluetooth & devices -> find the Muse headband -> three dots ->
+Remove device.
 
 ## Installation
 ```bash
@@ -34,8 +46,8 @@ pip install -r requirements-overlay.txt
 
 ### One-click launcher (Windows)
 Double-click `START_NEURODRIVE.bat` in the project root, then choose:
-- `1` for Muse 2 / legacy Muse (muselsl).
-- `2` for Muse S Athena (OpenMuse).
+- `1` for Muse 2 / original Muse S (muselsl, auto-detects and remembers the headset).
+- `2` for Muse S Athena, Gen 3 (OpenMuse).
 - `3` for simulation mode.
 - `4` for the review dashboard (no headset needed).
 - `5` to exit.
@@ -45,20 +57,18 @@ Enter for a timestamp). The launcher starts the dashboard and EEG stream, waits
 for the Muse, starts the session automatically, then starts the HUD and G29
 bridge. The dashboard opens in your browser automatically.
 
-### Manual Muse 2 (muselsl)
+### Manual Muse 2 / original Muse S (muselsl)
 Confirm the device name or MAC address:
 ```bash
+python tools/check_muse_athena.py --scan
 muselsl list
 ```
 
-Start the stream:
+Start the stream (replace the placeholders with the scanned values):
 ```bash
-muselsl stream --name Muse-2474 --model legacy
-```
-
-If the name is not found:
-```bash
-muselsl stream --address 00:55:DA:B8:24:74 --model legacy
+muselsl stream --address AA:BB:CC:DD:EE:FF --model auto
+# or by name:
+muselsl stream --name MuseS-XXXX --model auto
 ```
 
 In another terminal, start the dashboard:
@@ -66,22 +76,26 @@ In another terminal, start the dashboard:
 python app.py
 ```
 
-The launcher defaults to MAC `00:55:DA:B8:24:74` for `Muse-2474`. Optional
-environment variables:
+Option `1` does not contain a hard-coded headset address. It checks environment
+variables, then the local git-ignored file `data/metadata/muse_device.json`,
+then BLE auto-discovery, and saves a newly discovered headset locally. The
+default protocol is `--model auto`; `athena` and `legacy` remain valid explicit
+overrides.
+
+Optional environment variables:
 ```bat
-set NEURODRIVE_MUSE_ADDRESS=00:55:DA:B8:24:74
-set NEURODRIVE_MUSE_NAME=Muse-2474
-set NEURODRIVE_MUSELSL_MODEL=legacy
+set NEURODRIVE_MUSE_ADDRESS=AA:BB:CC:DD:EE:FF
+set NEURODRIVE_MUSE_NAME=MuseS-XXXX
+set NEURODRIVE_MUSELSL_MODEL=auto
 ```
 
-If `NEURODRIVE_MUSE_ADDRESS` is set, it is used instead of the name. Set it to
-empty to connect by name:
+If `NEURODRIVE_MUSE_ADDRESS` is set, it is used instead of the saved file or
+name. Set it to empty to force auto-discovery or name-based selection:
 ```bat
 set NEURODRIVE_MUSE_ADDRESS=
 ```
 
-Use `NEURODRIVE_MUSELSL_MODEL=auto` for mixed Muse models, or `athena` for a
-Muse S Athena through muselsl.
+See `docs/MUSE_CONNECTION.md` for the local config format and troubleshooting.
 
 ### Manual Muse S Athena (OpenMuse)
 ```bash
@@ -131,7 +145,9 @@ NeuroDrive** to save and stop the dashboard, HUD, G29 bridge, and OpenMuse. The
 game stays open.
 
 The live dashboard opens automatically once the Muse stream connects and starts
-the semi-autonomous protocol (a 5 s clean-signal preflight check, pre-session
+the semi-autonomous protocol. Muse 2 / original Muse S keeps the strict 5 s
+all-4-channel preflight check; Muse S Athena uses the legacy profile with no
+blocking preflight and 3-of-4-channel usability (pre-session
 Form A, 10 s `CONNECTED_BUFFER`, 60 s eye baselines, a baseline questionnaire
 gate, auto-advancing emotion videos with original audio, post-drive
 questionnaire gates after each 10 s drive buffer, manual **Start Scenario 1/2**

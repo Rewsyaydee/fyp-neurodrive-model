@@ -28,14 +28,14 @@
   function chartLayout(title, extra, el) {
     const simple = isSimple();
     return Object.assign({
-      title: { text: title, font: { size: simple ? 15 : 13 }, x: 0.02, xanchor: "left" },
+      title: { text: title, font: { family: "'OpenDyslexic', Verdana, sans-serif", size: simple ? 17 : 15 }, x: 0.02, xanchor: "left" },
       height: chartHeight(el),
-      margin: simple ? { l: 58, r: 22, t: 52, b: 50 } : { l: 52, r: 18, t: 46, b: 46 },
+      margin: simple ? { l: 68, r: 24, t: 62, b: 58 } : { l: 64, r: 22, t: 56, b: 54 },
       paper_bgcolor: "rgba(0,0,0,0)",
       plot_bgcolor: "rgba(0,0,0,0)",
-      font: { color: "#ffe6ee", size: simple ? 12.5 : 11 },
-      xaxis: { gridcolor: "rgba(255,255,255,0.06)", zerolinecolor: "rgba(255,255,255,0.12)", color: "rgba(255,209,220,0.62)" },
-      yaxis: { gridcolor: "rgba(255,255,255,0.06)", zerolinecolor: "rgba(255,255,255,0.12)", color: "rgba(255,209,220,0.62)" },
+      font: { family: "'OpenDyslexic', Verdana, sans-serif", color: "#f2f2f2", size: simple ? 14 : 12.5 },
+      xaxis: { gridcolor: "rgba(242,242,242,0.10)", zerolinecolor: "rgba(242,242,242,0.16)", color: "rgba(242,242,242,0.74)" },
+      yaxis: { gridcolor: "rgba(242,242,242,0.10)", zerolinecolor: "rgba(242,242,242,0.16)", color: "rgba(242,242,242,0.74)" },
       showlegend: false
     }, extra || {});
   }
@@ -59,7 +59,7 @@
       traces.push({
         x: ["Calm", "Stress"], y: [s.calm_anxiety_mean, s.stress_anxiety_mean],
         type: "scatter", mode: "lines+markers", name: sessionName(s),
-        line: { color: "rgba(255,133,162,0.45)", width: 1.2 }, marker: { size: 6, color: "#ff85a2" },
+        line: { color: "rgba(143,143,255,0.45)", width: 1.2 }, marker: { size: 6, color: "#8f8fff" },
         text: [sessionName(s), sessionName(s)], hovertemplate: "%{text}: %{y:.1f}<extra></extra>"
       });
     });
@@ -93,8 +93,8 @@
     });
     Plotly.newPlot(el, [{
       x: sx, y: sy, text: st, type: "scatter", mode: "markers+text", textposition: "top center",
-      marker: { size: 10, color: "#ff85a2", line: { color: "#1a0a11", width: 1 } },
-      textfont: { size: 11, color: "#ffe6ee" }, hovertemplate: "%{text}: STAI Δ %{x:+.1f}, anxiety Δ %{y:+.1f}<extra></extra>"
+      marker: { size: 10, color: "#8f8fff", line: { color: "#0d0d1c", width: 1 } },
+      textfont: { family: "'OpenDyslexic', Verdana, sans-serif", size: 13, color: "#f2f2f2" }, hovertemplate: "%{text}: STAI Δ %{x:+.1f}, anxiety Δ %{y:+.1f}<extra></extra>"
     }], chartLayout("Self-report change vs EEG anxiety change (stress − calm)", {
       xaxis: { title: { text: "STAI-6 raw change" }, gridcolor: "rgba(255,255,255,0.06)", zerolinecolor: "rgba(255,255,255,0.25)", color: "rgba(255,209,220,0.62)" },
       yaxis: { title: { text: "Mean anxiety change" }, gridcolor: "rgba(255,255,255,0.06)", zerolinecolor: "rgba(255,255,255,0.25)", color: "rgba(255,209,220,0.62)" }
@@ -109,9 +109,9 @@
     Plotly.newPlot(el, [
       { x: labels, y: sessions.map((s) => (s.calm_quality_valid_pct !== undefined && s.calm_quality_valid_pct !== null) ? s.calm_quality_valid_pct : s.calm_quality_good_pct), type: "bar", name: "Calm", marker: { color: "#4ade80" } },
       { x: labels, y: sessions.map((s) => (s.stress_quality_valid_pct !== undefined && s.stress_quality_valid_pct !== null) ? s.stress_quality_valid_pct : s.stress_quality_good_pct), type: "bar", name: "Stress", marker: { color: "#f87171" } }
-    ], chartLayout("All-4-channels-clean feature rows by condition (%)", {
+    ], chartLayout("Valid feature rows by condition (%)", {
       barmode: "group", showlegend: true, legend: { orientation: "h", y: 1.14, x: 0 },
-      yaxis: { title: { text: "% rows with all 4 channels clean" }, range: [0, 100], gridcolor: "rgba(255,255,255,0.06)", color: "rgba(255,209,220,0.62)" }
+      yaxis: { title: { text: "% valid rows (all 4 clean, or >=3 for Athena)" }, range: [0, 100], gridcolor: "rgba(255,255,255,0.06)", color: "rgba(255,209,220,0.62)" }
     }, el), chartConfig);
     plotted.add("quality");
   }

@@ -4,9 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>NeuroDrive - Live EEG Monitor</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400;0,500;0,700;1,500&family=JetBrains+Mono:wght@300;500&display=swap" rel="stylesheet">
     <script src="/static/vendor/socket.io.min.js"></script>
     <script src="/static/questionnaire.js"></script>
     <style>
@@ -1021,6 +1018,22 @@
             color: var(--muted);
         }
         #protocolEegStatus { color: var(--accent); font-size: 0.7rem; letter-spacing: 0.08em; }
+        .protocol-eeg-tools { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+        #protocolEegModeBtn {
+            appearance: none;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            background: rgba(255, 255, 255, 0.06);
+            color: var(--muted);
+            border-radius: 999px;
+            padding: 3px 8px;
+            font: inherit;
+            font-size: 0.64rem;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        #protocolEegModeBtn:hover { color: #fff; border-color: rgba(255, 255, 255, 0.32); }
         .protocol-eeg-panel canvas { flex: 1 1 auto; min-height: 0; width: 100%; height: 100%; display: block; }
         .protocol-eeg-footer {
             flex: 0 0 auto;
@@ -1120,6 +1133,8 @@
             .protocol-top-right .btn { padding: 6px 10px; font-size: 0.76rem; }
         }
     </style>
+    <link rel="stylesheet" href="/static/neurodrive-theme.css">
+    <link rel="stylesheet" href="/static/live-redesign.css">
 </head>
 <body>
 <div class="shell">
@@ -1281,9 +1296,9 @@
                 <div class="channel"><span>TP10</span><span class="state" id="chTP10">NO SIGNAL</span></div>
             </div>
             <div class="focus-hint">
-                <div><kbd>Ctrl+Alt+C</kbd> CALM segment</div>
-                <div><kbd>Ctrl+Alt+X</kbd> STRESS segment</div>
-                <div><kbd>Ctrl+Alt+B</kbd> BASELINE segment</div>
+                <div><kbd>Ctrl+Alt+C</kbd> CALM</div>
+                <div><kbd>Ctrl+Alt+X</kbd> STRESS</div>
+                <div><kbd>Ctrl+Alt+B</kbd> BASELINE</div>
                 <div><kbd>Ctrl+Alt+M</kbd> Marker</div>
             </div>
         </section>
@@ -1314,11 +1329,11 @@
                 <div class="chart-empty" id="chartEmpty">Waiting for live feature data...</div>
             </div>
             <div class="chart-legend">
-                <span><i style="background:#7dd3fc"></i>Delta</span>
-                <span><i style="background:#a78bfa"></i>Theta</span>
-                <span><i style="background:#44ff9a"></i>Alpha</span>
-                <span><i style="background:#ffb84d"></i>Beta</span>
-                <span><i style="background:#ff85a2"></i>Gamma</span>
+                <span><i style="background:#7cc4ff"></i>Delta</span>
+                <span><i style="background:#b79cff"></i>Theta</span>
+                <span><i style="background:#3fd68a"></i>Alpha</span>
+                <span><i style="background:#f2c230"></i>Beta</span>
+                <span><i style="background:#8f8fff"></i>Gamma</span>
             </div>
         </section>
     </div>
@@ -1363,7 +1378,10 @@
             <aside class="protocol-eeg-panel">
                 <div class="protocol-eeg-head">
                     <span>Live EEG &middot; 4 channels</span>
-                    <span id="protocolEegStatus">Waiting for signal&hellip;</span>
+                    <span class="protocol-eeg-tools">
+                        <button id="protocolEegModeBtn" type="button" title="Switch between filtered display and raw recording">1&ndash;45 Hz</button>
+                        <span id="protocolEegStatus">Waiting for signal&hellip;</span>
+                    </span>
                 </div>
                 <div class="protocol-channels" id="protocolChannels">
                     <div class="protocol-channel" id="pchAF7"><span>AF7</span><b>--</b></div>
@@ -1467,11 +1485,11 @@
         points: [],
         maxPoints: 120,
         colors: {
-            delta: "#7dd3fc",
-            theta: "#a78bfa",
-            alpha: "#44ff9a",
-            beta: "#ffb84d",
-            gamma: "#ff85a2",
+            delta: "#7cc4ff",
+            theta: "#b79cff",
+            alpha: "#3fd68a",
+            beta: "#f2c230",
+            gamma: "#8f8fff",
         },
     };
 
@@ -1501,6 +1519,7 @@
         sampleRate: 256,
         channels: ["AF7", "AF8", "TP9", "TP10"],
         colors: ["#7dd3fc", "#a78bfa", "#44ff9a", "#ffb84d"],
+        mode: localStorage.getItem("neurodrive-eeg-mode") === "raw" ? "raw" : "filtered",
         loading: false,
         lastFetchAt: 0,
         statsKey: "",
@@ -2076,8 +2095,15 @@
         if (!warning) return;
         let badList = bad.known ? bad.list : [];
         if (!badList.length && sc && Array.isArray(sc.bad_channels)) badList = sc.bad_channels;
-        if (state.session && state.session.active && badList.length) {
+        const hint = data && typeof data.signal_hint === "string" ? data.signal_hint : "";
+        if (state.session && state.session.active && badList.length && hint) {
+            warning.textContent = `Signal warning: ${badList.join(", ")} bad — ${hint}`;
+            warning.classList.remove("hidden");
+        } else if (state.session && state.session.active && badList.length) {
             warning.textContent = `Signal warning: ${badList.join(", ")} bad — adjust headset / electrode contact.`;
+            warning.classList.remove("hidden");
+        } else if (state.session && state.session.active && hint) {
+            warning.textContent = `Signal notice: ${hint}`;
             warning.classList.remove("hidden");
         } else if (signalCheckActive()) {
             const good = Number(sc.good_seconds || 0).toFixed(1);
@@ -2477,14 +2503,29 @@
         setProtocolTimerDisplay(formatProtocolClock(remaining), width, "");
     }
 
+    function updateEegModeUi() {
+        const filtered = protocolEeg.mode === "filtered";
+        const button = $("protocolEegModeBtn");
+        if (button) {
+            button.textContent = filtered ? "1\u201345 Hz" : "Raw";
+            button.title = filtered ? "Showing display-only 1-45 Hz filtered EEG; click for raw" : "Showing raw EEG; click for filtered display";
+        }
+        const scale = $("protocolEegScale");
+        if (scale) scale.textContent = filtered ? "10 s window · display 1\u201345 Hz" : "10 s window · raw";
+        updateEegStatus();
+    }
+
     async function fetchRecentEeg() {
         if (protocolEeg.loading) return;
         protocolEeg.loading = true;
         protocolEeg.lastFetchAt = Date.now();
+        const requestedMode = protocolEeg.mode;
         try {
-            const response = await fetch("/api/eeg/recent?seconds=10", { cache: "no-store" });
+            const query = requestedMode === "filtered" ? "seconds=10&filtered=1" : "seconds=10";
+            const response = await fetch(`/api/eeg/recent?${query}`, { cache: "no-store" });
             if (!response.ok) return;
             const data = await response.json();
+            if (requestedMode !== protocolEeg.mode) return;
             if (data && data.ok && Array.isArray(data.samples)) {
                 protocolEeg.sampleRate = Number(data.sample_rate) || protocolEeg.sampleRate;
                 protocolEeg.samples = data.samples.slice(-4096);
@@ -2498,6 +2539,7 @@
     }
 
     function addEegSamples(samples) {
+        if (protocolEeg.mode === "filtered") return;
         if (!Array.isArray(samples) || !samples.length) return;
         if (protocolEeg.samples.length) {
             const lastExisting = Number(protocolEeg.samples[protocolEeg.samples.length - 1][0]);
@@ -2530,7 +2572,8 @@
             status.textContent = "Waiting for signal…";
             return;
         }
-        status.textContent = `Live · ${Math.round(protocolEeg.sampleRate)} Hz · ${protocolEeg.samples.length} pts`;
+        const modeLabel = protocolEeg.mode === "filtered" ? " · 1\u201345 Hz" : " · raw";
+        status.textContent = `Live · ${Math.round(protocolEeg.sampleRate)} Hz · ${protocolEeg.samples.length} pts${modeLabel}`;
     }
 
     function scheduleProtocolEegDraw() {
@@ -2671,15 +2714,15 @@
                 ctx.stroke();
             }
             ctx.fillStyle = protocolEeg.colors[channel];
-            ctx.font = "600 13px 'JetBrains Mono', monospace";
-            ctx.fillText(protocolEeg.channels[channel], 10, top + 18);
-            ctx.fillStyle = "rgba(255,255,255,0.45)";
-            ctx.font = "11px 'JetBrains Mono', monospace";
-            ctx.fillText(`±${scale.toFixed(0)} µV`, width - 78, top + 18);
+            ctx.font = "700 16px 'OpenDyslexic', Verdana, sans-serif";
+            ctx.fillText(protocolEeg.channels[channel], 12, top + 22);
+            ctx.fillStyle = "rgba(242,242,242,0.68)";
+            ctx.font = "14px 'OpenDyslexic', Verdana, sans-serif";
+            ctx.fillText(`±${scale.toFixed(0)} µV`, width - 96, top + 22);
         }
         if (!samples.length) {
-            ctx.fillStyle = "rgba(255,255,255,0.4)";
-            ctx.font = "13px 'JetBrains Mono', monospace";
+            ctx.fillStyle = "rgba(242,242,242,0.64)";
+            ctx.font = "16px 'OpenDyslexic', Verdana, sans-serif";
             ctx.textAlign = "center";
             ctx.fillText("Waiting for EEG samples…", width / 2, height / 2 + 4);
             ctx.textAlign = "left";
@@ -2726,7 +2769,7 @@
 
         if (!chartGridColor) {
             const style = getComputedStyle(document.body);
-            chartGridColor = style.getPropertyValue("--line").trim() || "rgba(255,133,162,0.18)";
+            chartGridColor = style.getPropertyValue("--nd-stroke").trim() || "rgba(242,242,242,0.12)";
         }
         context.strokeStyle = chartGridColor;
         context.lineWidth = Math.max(1, dpr);
@@ -3002,6 +3045,18 @@
         }
     });
 
+    $("protocolEegModeBtn").addEventListener("click", () => {
+        protocolEeg.mode = protocolEeg.mode === "filtered" ? "raw" : "filtered";
+        localStorage.setItem("neurodrive-eeg-mode", protocolEeg.mode);
+        protocolEeg.samples = [];
+        protocolEeg.statsKey = "";
+        protocolEeg.stats = [];
+        protocolEeg.lastFetchAt = 0;
+        updateEegModeUi();
+        fetchRecentEeg();
+        scheduleProtocolEegDraw();
+    });
+
     // ---------------------------------------------------------------
     // Socket.IO
     // ---------------------------------------------------------------
@@ -3176,7 +3231,14 @@
     fetchMuseStatus();
     setInterval(() => { if (!document.hidden) fetchMuseStatus(); }, 2000);
     loadProtocolConfig();
+    updateEegModeUi();
     fetchRecentEeg();
+    setInterval(() => {
+        if (document.hidden || protocolEeg.mode !== "filtered") return;
+        const view = $("protocolView");
+        if (!view || view.classList.contains("hidden") || document.body.classList.contains("details-mode")) return;
+        fetchRecentEeg();
+    }, 300);
 
     fetchState().then(() => {
         const active = state.session && state.session.active;

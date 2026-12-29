@@ -16,6 +16,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 
+try:
+    from tools.muse_device import resolve_muselsl_device
+except ImportError:  # pragma: no cover - direct script import fallback
+    from muse_device import resolve_muselsl_device
+
 
 def find_openmuse():
     """Locate the OpenMuse executable, including virtual environments.
@@ -76,12 +81,13 @@ def print_header():
 def print_menu():
     print("Choose how to run NeuroDrive:")
     print()
-    print("1) Connect Muse 2 / legacy Muse (muselsl)")
-    print("   - Recommended for Muse-2474")
+    print("1) Connect Muse 2 / original Muse S (muselsl)")
+    print("   - For Muse 2 and Muse S headbands named MuseS-XXXX")
+    print("   - Auto-detects the headset and remembers it for next time")
     print("   - Starts the dashboard and the City Car Driving 2.0 HUD")
     print()
     print("2) Connect Muse S Athena (OpenMuse)")
-    print("   - Athena only; use option 1 for Muse 2")
+    print("   - Muse S Athena (Gen 3) only; use option 1 for original Muse S")
     print("   - Starts the dashboard and the City Car Driving 2.0 HUD")
     print()
     print("3) Run without headband (Demo mode)")
@@ -127,7 +133,7 @@ def get_choice():
 
 def run_with_muselsl():
     print("\n" + "=" * 60)
-    print("STARTING WITH MUSELSL (MUSE 2 / LEGACY MUSE)")
+    print("STARTING WITH MUSELSL (MUSE 2 / ORIGINAL MUSE S)")
     print("=" * 60)
     print()
 
@@ -140,17 +146,22 @@ def run_with_muselsl():
         print()
         return 1
 
-    address_override = os.environ.get("NEURODRIVE_MUSE_ADDRESS")
-    target_address = ("00:55:DA:B8:24:74" if address_override is None else address_override).strip()
-    target_name = os.environ.get("NEURODRIVE_MUSE_NAME", "Muse-2474").strip() or "(first Muse found)"
-    model = os.environ.get("NEURODRIVE_MUSELSL_MODEL", "legacy").strip() or "legacy"
-    target = f"address {target_address} ({target_name})" if target_address else f"name {target_name}"
+    device = resolve_muselsl_device()
+    if device.address:
+        suffix = f" ({device.name})" if device.name else ""
+        target = f"address {device.address}{suffix}"
+    elif device.name:
+        target = f"name {device.name}"
+    else:
+        target = "auto-detect (first Muse found)"
 
-    print(f"Target: {target} (model: {model})")
+    print(f"Target: {target} (model: {device.model})")
+    if not device.address and not device.name:
+        print("No headset is saved yet; a nearby Muse will be discovered automatically.")
     print("Make sure your headband is:")
     print("  - Turned on")
     print("  - Not paired in Windows Bluetooth settings")
-    print("  - Not connected to OpenMuse or another app")
+    print("  - Not connected to the Muse phone app or another app")
     print("The dashboard, HUD, and G29 bridge start after the Muse stream is detected.")
     print()
     input("Press Enter to continue...")
@@ -174,7 +185,7 @@ def run_with_openmuse():
         return 1
 
     print(f"Using OpenMuse: {openmuse_cmd}")
-    print("OpenMuse only supports Muse S Athena. For Muse 2, use option 1 (muselsl).")
+    print("OpenMuse only supports Muse S Athena. For Muse 2 or original Muse S, use option 1 (muselsl).")
     print("This starts the dashboard, HUD, and G29 bridge, then keeps OpenMuse running in the background.")
     print("Do not start OpenMuse separately; the launcher starts it for you.")
     print("Make sure your headband is:")

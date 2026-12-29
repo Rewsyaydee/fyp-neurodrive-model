@@ -1,0 +1,241 @@
+/* NeuroDrive shared theme — Hermes Desktop-inspired navy/cobalt visual language.
+ * OpenDyslexic is bundled locally (SIL OFL 1.1) so both dashboards work offline.
+ * Relative font URLs resolve correctly from /static/ (live) and /assets/ (Review).
+ */
+@font-face {
+    font-family: 'OpenDyslexic';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('fonts/opendyslexic/opendyslexic-400-normal.woff2') format('woff2');
+}
+@font-face {
+    font-family: 'OpenDyslexic';
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url('fonts/opendyslexic/opendyslexic-700-normal.woff2') format('woff2');
+}
+@font-face {
+    font-family: 'OpenDyslexic';
+    font-style: italic;
+    font-weight: 400;
+    font-display: swap;
+    src: url('fonts/opendyslexic/opendyslexic-400-italic.woff2') format('woff2');
+}
+@font-face {
+    font-family: 'OpenDyslexic';
+    font-style: italic;
+    font-weight: 700;
+    font-display: swap;
+    src: url('fonts/opendyslexic/opendyslexic-700-italic.woff2') format('woff2');
+}
+
+:root {
+    color-scheme: dark;
+    --nd-font: 'OpenDyslexic', Verdana, Tahoma, sans-serif;
+    --nd-font-display: 'OpenDyslexic', Verdana, Tahoma, sans-serif;
+    --nd-font-mono: 'OpenDyslexic', Verdana, Tahoma, sans-serif;
+
+    /* Hermes Desktop-inspired navy + cobalt palette */
+    --nd-canvas: #07071a;
+    --nd-chrome: #0b0b24;
+    --nd-stage: #0d0d1c;
+    --nd-panel: #111126;
+    --nd-elevated: #0d0d1e;
+    --nd-floating: #202033;
+    --nd-card: rgba(255, 255, 255, 0.055);
+    --nd-card-strong: rgba(255, 255, 255, 0.08);
+    --nd-card-hover: rgba(255, 255, 255, 0.09);
+    --nd-field: rgba(255, 255, 255, 0.045);
+    --nd-control: rgba(255, 255, 255, 0.065);
+    --nd-control-hover: rgba(255, 255, 255, 0.11);
+
+    --nd-ink: #f2f2f2;
+    --nd-ink-90: rgba(242, 242, 242, 0.92);
+    --nd-ink-72: rgba(242, 242, 242, 0.74);
+    --nd-ink-60: rgba(242, 242, 242, 0.64);
+    --nd-ink-40: rgba(242, 242, 242, 0.40);
+
+    --nd-brand: #0000f2;
+    --nd-brand-hover: #2424ff;
+    --nd-brand-ink: #8f8fff;
+    --nd-brand-soft: rgba(70, 70, 255, 0.18);
+    --nd-brand-selected: rgba(120, 120, 255, 0.14);
+    --nd-on-brand: #ffffff;
+
+    --nd-stroke: rgba(242, 242, 242, 0.10);
+    --nd-stroke-strong: rgba(242, 242, 242, 0.18);
+    --nd-stroke-focus: #8f8fff;
+
+    --nd-ok: #3fd68a;
+    --nd-ok-ink: #7ee7b0;
+    --nd-ok-bg: rgba(0, 122, 61, 0.24);
+    --nd-warn: #f2c230;
+    --nd-warn-ink: #ffd66b;
+    --nd-warn-bg: rgba(92, 59, 0, 0.55);
+    --nd-bad: #ff8080;
+    --nd-bad-ink: #ff9b9b;
+    --nd-bad-bg: rgba(180, 35, 24, 0.26);
+    --nd-info: #7cc4ff;
+    --nd-info-bg: rgba(40, 110, 190, 0.22);
+    --nd-violet: #b79cff;
+    --nd-violet-bg: rgba(109, 40, 217, 0.25);
+
+    --nd-radius-xs: 3px;
+    --nd-radius-sm: 6px;
+    --nd-radius-md: 9px;
+    --nd-radius-lg: 15px;
+    --nd-radius-pill: 999px;
+    --nd-shadow-float: 0 8px 24px rgba(0, 0, 0, 0.50);
+    --nd-focus-ring: 0 0 0 2px var(--nd-canvas), 0 0 0 4px var(--nd-brand-ink);
+    --nd-transition: 100ms ease;
+}
+
+body.light-mode,
+html.light-mode {
+    color-scheme: light;
+    --nd-canvas: #ececf3;
+    --nd-chrome: #e4e4ee;
+    --nd-stage: #f7f7fb;
+    --nd-panel: #ffffff;
+    --nd-elevated: #ffffff;
+    --nd-floating: #ffffff;
+    --nd-card: rgba(13, 13, 30, 0.045);
+    --nd-card-strong: rgba(13, 13, 30, 0.075);
+    --nd-card-hover: rgba(13, 13, 30, 0.085);
+    --nd-field: rgba(13, 13, 30, 0.04);
+    --nd-control: rgba(13, 13, 30, 0.055);
+    --nd-control-hover: rgba(13, 13, 30, 0.10);
+
+    --nd-ink: #141428;
+    --nd-ink-90: rgba(20, 20, 40, 0.92);
+    --nd-ink-72: rgba(20, 20, 40, 0.76);
+    --nd-ink-60: rgba(20, 20, 40, 0.66);
+    --nd-ink-40: rgba(20, 20, 40, 0.44);
+
+    --nd-brand: #0000d8;
+    --nd-brand-hover: #0000b8;
+    --nd-brand-ink: #0000c8;
+    --nd-brand-soft: rgba(0, 0, 216, 0.10);
+    --nd-brand-selected: rgba(0, 0, 216, 0.10);
+
+    --nd-stroke: rgba(20, 20, 40, 0.12);
+    --nd-stroke-strong: rgba(20, 20, 40, 0.22);
+    --nd-stroke-focus: #0000d8;
+
+    --nd-ok-ink: #086b36;
+    --nd-ok-bg: #e6f4ec;
+    --nd-warn-ink: #8a4b00;
+    --nd-warn-bg: #fff4e0;
+    --nd-bad-ink: #b42318;
+    --nd-bad-bg: #fdecec;
+    --nd-info: #1559b0;
+    --nd-info-bg: #e8f1ff;
+    --nd-violet: #5b21b6;
+    --nd-violet-bg: #f1eaff;
+    --nd-shadow-float: 0 8px 24px rgba(18, 20, 38, 0.12);
+    --nd-focus-ring: 0 0 0 2px var(--nd-stage), 0 0 0 4px var(--nd-brand-ink);
+}
+
+html {
+    font-size: 120%;
+    min-height: 100%;
+    background: var(--nd-canvas);
+}
+
+body {
+    font-family: var(--nd-font);
+    font-size: 1rem;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+}
+
+button, input, select, textarea {
+    font-family: var(--nd-font);
+}
+
+code, pre, kbd, samp, .mono, .nd-mono {
+    font-family: var(--nd-font-mono);
+    font-variant-numeric: tabular-nums;
+}
+
+*:focus-visible {
+    outline: 2px solid var(--nd-stroke-focus) !important;
+    outline-offset: 2px !important;
+}
+
+::selection {
+    background: rgba(143, 143, 255, 0.35);
+    color: #ffffff;
+}
+
+/* Shared flat primitives used by both dashboards */
+.nd-frame {
+    background: var(--nd-stage);
+    border: 1px solid var(--nd-stroke);
+    border-radius: var(--nd-radius-lg);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.22), 0 -4px 30px rgba(0, 0, 0, 0.20);
+}
+
+.nd-card {
+    background: var(--nd-card);
+    border: 1px solid var(--nd-stroke);
+    border-radius: var(--nd-radius-md);
+}
+
+.nd-eyebrow {
+    font-size: 0.78rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--nd-ink-60);
+}
+
+.nd-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 2rem;
+    padding: 0.28rem 0.7rem;
+    border-radius: var(--nd-radius-pill);
+    border: 1px solid var(--nd-stroke);
+    background: var(--nd-card);
+    color: var(--nd-ink-72);
+    font-size: 0.8rem;
+    white-space: nowrap;
+}
+
+.nd-pill.ok { color: var(--nd-ok-ink); background: var(--nd-ok-bg); border-color: transparent; }
+.nd-pill.warn { color: var(--nd-warn-ink); background: var(--nd-warn-bg); border-color: transparent; }
+.nd-pill.bad { color: var(--nd-bad-ink); background: var(--nd-bad-bg); border-color: transparent; }
+.nd-pill.info { color: var(--nd-info); background: var(--nd-info-bg); border-color: transparent; }
+
+.nd-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    min-height: 2.6rem;
+    padding: 0.5rem 1rem;
+    border-radius: var(--nd-radius-sm);
+    border: 1px solid var(--nd-stroke-strong);
+    background: var(--nd-control);
+    color: var(--nd-ink);
+    font-size: 0.92rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background var(--nd-transition), border-color var(--nd-transition), color var(--nd-transition);
+}
+.nd-btn:hover:not(:disabled) { background: var(--nd-control-hover); border-color: var(--nd-stroke-focus); }
+.nd-btn.primary { background: var(--nd-brand); border-color: var(--nd-brand); color: var(--nd-on-brand); }
+.nd-btn.primary:hover:not(:disabled) { background: var(--nd-brand-hover); border-color: var(--nd-brand-hover); }
+.nd-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        transition-duration: 0.001ms !important;
+        scroll-behavior: auto !important;
+    }
+}

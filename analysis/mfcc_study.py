@@ -102,7 +102,8 @@ DRIVING_LABELS: Dict[str, int] = {"CALM": 1, "STRESS": -1}
 
 # Sessions with complete timed questionnaires (sensitivity subset).
 COMPLETE_QUESTIONNAIRE = ("aiman", "jemansyahmadi", "syahmiwajdi_2", "Mansur", "ailhakim",
-                         "fatehbotakrotu", "pojey")
+                         "fatehbotakrotu", "pojey", "aliya", "dhina", "irdhina", "nadia",
+                         "salsabila", "khadijah")
 COMPLETE_FOUR = COMPLETE_QUESTIONNAIRE  # backwards-compatible alias used by other study scripts
 
 

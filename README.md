@@ -10,7 +10,7 @@
 ![Flask + Socket.IO](https://img.shields.io/badge/Flask-Socket.IO-000000?logo=flask&logoColor=white)
 ![Muse S Athena](https://img.shields.io/badge/EEG-Muse%20S%20Athena-ff69b4)
 ![City Car Driving 2.0](https://img.shields.io/badge/Simulator-City%20Car%20Driving%202.0-2ea043)
-![Tests](https://img.shields.io/badge/tests-100%20passing-2ea043)
+![Tests](https://img.shields.io/badge/tests-176%20passing-2ea043)
 
 **Final Year Project · IIUM Computer Science (Data Science)**
 
@@ -34,7 +34,7 @@ MUHAMAD IMRAN HUSAINI BIN MUNSHI · 2314889
 
 NeuroDrive is a final-year project for **real-time EEG-based anxiety monitoring**. It reads Muse headset data through Lab Streaming Layer (LSL), estimates a non-clinical anxiety signal from qEEG band-power ratios, streams live metrics to a browser dashboard, and records raw EEG, features, markers, simulator events, and session metadata for research.
 
-It can run with a real headset (Muse S Athena via OpenMuse, or Muse 2 via muselsl) or without hardware using **simulation mode** for demos and testing.
+It can run with a real headset (Muse S Athena via OpenMuse, or Muse 2 / original Muse S via muselsl) or without hardware using **simulation mode** for demos and testing.
 
 | Layer | What NeuroDrive does |
 |---|---|
@@ -52,12 +52,12 @@ It can run with a real headset (Muse S Athena via OpenMuse, or Muse 2 via musels
 - 🎧 **Original stereo stage audio** — played by one server-side player (`neurodrive/audio.py`) while videos remain visually muted to prevent double/blocked audio.
 - ⚡ **Smoother protocol flow** — local vendored Socket.IO client with HTTP polling fallback, reused/preloaded stage videos, throttled EEG/trend drawing, and locally interpolated timers reduce lag across the dashboard, HUD, and overlays.
 - 🎯 **Quality-aware live anxiety heuristic** — uses the median across clean channels, smooths over recent valid epochs, exposes `anxiety_reliable` / `clean_channel_count`, and the dashboard/HUD suppress or warn on low-confidence scores when fewer than two channels are clean. This is a heuristic robustness change, not a trained/validated model.
-- 🩺 **Data-collection quality gate** — live features now flag epochs with **all 4 channels clean**, a preflight check waits for 5 s of clean signal before auto-starting, the protocol view/HUD show per-channel status and warnings, and completed sessions auto-save a label draft for Review.
+- 🩺 **Device-specific signal collection profiles** — Muse 2 / original Muse S (option `1`) keeps the strict 5 s all-4-channel preflight gate. Muse S Athena (option `2`) uses the legacy less-strict profile: starts when the EEG stream connects and treats an epoch as usable with at least 3 of 4 channels clean. 50 Hz/clipping warnings remain non-blocking for both.
 - 📝 **Timed questionnaires in the live session** — pre-session Form A, baseline (STAI-6 + SAM + short simulator-discomfort checklist), post-stress/post-calm forms right after each drive, and post-session forms are prompted as gates in the protocol. Submission or explicit skip-with-reason is logged, and Review shows a guided chronological wizard with sliders and timing status.
 - 👁️ **60-second eye baselines** — all four eye-closed/open blocks are 60 s; every other original duration is unchanged.
 - 🪟 **Compact in-game HUD** — top-center prompt banner, mini HUD, and a clickable bottom control bar with Pause/Play, Next Stage, Start Scenario, Hide HUD, and Exit.
 - 🏷️ **Actual session names in Review** — Library, Session Review, and Compare show saved names such as `mainmin`, while exports keep pseudonymous aliases (`P01`, `P02`, ...).
-- ✅ **127 passing tests** — protocol timing/buffers, questionnaire gates/scoring, audio/TTS cues, signal gate, artifact checks, CSV alignment, review catalog, HUD tools, and study model tests.
+- ✅ **176 passing tests** — protocol timing/buffers, questionnaire gates/scoring, audio/TTS cues, signal gate/profiles, artifact checks, 50 Hz/clipping diagnostics, external EEG ingestion/audit, 4-channel emotion-classifier feature helpers, CSV alignment, review catalog, HUD tools, Muse device selection/auto-discovery, and study model tests.
 
 ---
 
@@ -65,10 +65,10 @@ It can run with a real headset (Muse S Athena via OpenMuse, or Muse 2 via musels
 
 | I want to… | Do this | Notes |
 |---|---|---|
-| 🎥 **Record a participant** | Double-click **`START_NEURODRIVE.bat`** | One-click Windows launcher; choose Muse S Athena (OpenMuse) or Muse 2 |
+| 🎥 **Record a participant** | Double-click **`START_NEURODRIVE.bat`** | One-click Windows launcher; choose Muse S Athena (OpenMuse) or Muse 2 / original Muse S (muselsl) |
 | 📚 **Review saved sessions** | Double-click **`START_REVIEW.bat`** | Runs at `http://127.0.0.1:8000`; no headset or game needed |
 | 🧪 **Try without hardware** | `START_NEURODRIVE.bat` → option `3` | Simulation uses the legacy dashboard/API on port `5001` |
-| ✅ **Run the tests** | `.venv\Scripts\python.exe -m unittest discover -s tests` | Current suite: **127 tests** |
+| ✅ **Run the tests** | `.venv\Scripts\python.exe -m unittest discover -s tests` | Current suite: **176 tests** |
 
 ### 🚀 One-click Windows launcher
 
@@ -76,7 +76,7 @@ Double-click **`START_NEURODRIVE.bat`** in the project root. On first run it:
 
 1. Finds Python 3.12+ (or downloads and installs Python 3.12.10 for the current user).
 2. Creates a project-local `.venv`.
-3. Installs full requirements on Python 3.12 (Muse 2 + Athena), or the Athena-only set on Python 3.13/3.14.
+3. Installs full requirements on Python 3.12 (Muse 2 / original Muse S + Athena), or the Athena-only set on Python 3.13/3.14.
 4. Installs the tested OpenMuse 0.1.8 build from GitHub.
 5. Installs HUD dependencies (`PySide6`, `pygame`) from `requirements-overlay.txt` if missing.
 6. Starts `start.py`, which asks for the session ID and headset choice.
@@ -87,8 +87,8 @@ Double-click **`START_NEURODRIVE.bat`** in the project root. On first run it:
 
 **Launcher menu:**
 
-- `1` — Muse 2 / legacy Muse via muselsl (recommended for `Muse-2474`)
-- `2` — Muse S Athena via OpenMuse
+- `1` — Muse 2 / original Muse S via muselsl (auto-detects `MuseS-XXXX`; remembers the selected headset)
+- `2` — Muse S Athena (Gen 3) via OpenMuse
 - `3` — simulation mode without a headband
 - `4` — review recorded sessions (Session Library, no headset needed)
 - `5` — exit
@@ -144,7 +144,7 @@ The Socket.IO browser client is vendored at `static/vendor/socket.io.min.js`; da
 NeuroDrive is a web-first Flask application with one live-session engine, one central protocol state machine, and two local dashboards (live + review).
 
 ```text
-Muse S Athena (OpenMuse)  /  Muse 2 (muselsl)
+Muse S Athena (OpenMuse)  /  Muse 2 & original Muse S (muselsl)
                     │  LSL via pylsl
                     ▼
       LiveSessionManager  (neurodrive/live_session.py)
@@ -329,10 +329,10 @@ The HUD is a compact top-center stage banner + mini HUD + bottom-center control 
 
 ### 📡 Auto-reconnect
 
-The dashboard starts even when the Muse is off and waits for the stream. A lost stream does **not** end the session or reset timed stage progress; `STREAM_LOST` / `SIGNAL_GAP` markers record what happened. For Muse S Athena, the launcher scans over Bluetooth, streams EEG only by default, and restarts OpenMuse if it exits or stalls.
+The dashboard starts even when the Muse is off and waits for the stream. A lost stream does **not** end the session or reset timed stage progress; `STREAM_LOST` / `SIGNAL_GAP` markers record what happened. Both launcher paths scan over Bluetooth and restart their backend if it exits or stalls. Muse S Athena streams EEG only by default through OpenMuse; Muse 2 / original Muse S uses muselsl with `--model auto` and saves the discovered address locally.
 
 - Use **Reconnect Muse** in the dashboard top bar for an immediate supervisor reconnect.
-- Diagnose drops with `python tools/check_muse_athena.py --doctor`.
+- Diagnose drops and 50 Hz/clipping issues with `python tools/check_muse_athena.py --doctor`.
 - More detail: [`docs/ATHENA_CONNECTION.md`](docs/ATHENA_CONNECTION.md).
 
 ---
@@ -421,20 +421,22 @@ Use **Study pipeline** in the Library, or run headlessly:
 > **Research validity:** the live qEEG anxiety estimate is an outcome, never a feature or training label. Self-report is the manipulation check. Only **Ready** sessions are exported; legacy/demo data is excluded. See [`docs/STUDY_MODEL.md`](docs/STUDY_MODEL.md) and [`docs/REVIEW_DASHBOARD.md`](docs/REVIEW_DASHBOARD.md).
 
 <details>
-<summary><b>🖥️ Manual launch commands for Muse 2, Muse S Athena, and Simulation</b></summary>
+<summary><b>🖥️ Manual launch commands for Muse 2 / original Muse S, Muse S Athena, and Simulation</b></summary>
 
-#### Muse 2 / legacy Muse (muselsl)
+#### Muse 2 / original Muse S (muselsl)
 
-The one-click launcher uses MAC `00:55:DA:B8:24:74` for `Muse-2474` with `--model legacy` by default. Override with `NEURODRIVE_MUSE_ADDRESS`, clear it and set `NEURODRIVE_MUSE_NAME`, or set `NEURODRIVE_MUSELSL_MODEL`.
+Option `1` has no hard-coded headset address. It resolves the target from environment variables, then `data/metadata/muse_device.json` (local and git-ignored), then BLE auto-discovery. Newly discovered headsets are saved to that file for the next launch. The protocol defaults to `--model auto`; `--model athena` and `--model legacy` can still be selected explicitly.
 
 ```bash
+python tools/check_muse_athena.py --scan   # list nearby Muse names and MAC addresses
 muselsl list
-muselsl stream --name Muse-2474 --model legacy
-# or by MAC:
-muselsl stream --address 00:55:DA:B8:24:74 --model legacy
+muselsl stream --address AA:BB:CC:DD:EE:FF --model auto
+# or save it once in data/metadata/muse_device.json and use START_NEURODRIVE.bat -> 1
 # another terminal:
 python app.py
 ```
+
+If option `2` / OpenMuse logs missing characteristics such as `273e0013-...` or `273e0014-...`, the headset is an original Muse S or Muse 2 rather than an Athena: use option `1` instead. See [`docs/MUSE_CONNECTION.md`](docs/MUSE_CONNECTION.md).
 
 Dashboard: `http://localhost:5000`
 
@@ -548,7 +550,18 @@ config/                          # protocol.json, hud.json, game_events.json, la
 | [`docs/PROTOCOL.md`](docs/PROTOCOL.md) | Full protocol stages, 10 s spoken buffers, CSV labels, markers, controls, audio/TTS |
 | [`docs/REVIEW_DASHBOARD.md`](docs/REVIEW_DASHBOARD.md) | Review pages, labels, questionnaires, Ready rules, names/aliases, privacy |
 | [`docs/STUDY_MODEL.md`](docs/STUDY_MODEL.md) | Study dataset schema, pre-registered LOSO model, analyses, outputs |
+| [`reports/model_comparison_report.md`](reports/model_comparison_report.md) | Head-to-head qEEG / MFCC / wavelet / strict 4-channel comparison (15 sessions) |
+| [`reports/qeeg_study_report.md`](reports/qeeg_study_report.md) | Matched AF8+TP9 qEEG band-power baseline study |
+| [`reports/mfcc_study_report.md`](reports/mfcc_study_report.md) · [`reports/wavelet_study_report.md`](reports/wavelet_study_report.md) · [`reports/mfcc_study_4ch_report.md`](reports/mfcc_study_4ch_report.md) | Latest emotion-to-driving study reports |
+| [`reports/emotion_classifier_report_local_only.md`](reports/emotion_classifier_report_local_only.md) | Local-only 4-channel emotion/anxiety classifier baseline (participant-grouped CV) |
+| [`reports/emotion_classifier_report.md`](reports/emotion_classifier_report.md) | Pooled local + external 4-channel emotion/anxiety classifier (external 300 µV relaxed cleaning) |
+| [`reports/emotion_classifier_report_ptp100.md`](reports/emotion_classifier_report_ptp100.md) · [`reports/emotion_classifier_report_ptp400.md`](reports/emotion_classifier_report_ptp400.md) | External cleaning sensitivity for the pooled emotion classifier (100 / 400 µV) |
+| [`reports/study_readiness_report.md`](reports/study_readiness_report.md) | Current data-readiness and pre-registered eligibility audit |
+| [`reports/external_eeg_audit_report.md`](reports/external_eeg_audit_report.md) | Anonymised audit of the external 31-participant EEG dataset (emotion/attention/baseline stages, quality/exclusions) |
+| [`reports/external_study_report.md`](reports/external_study_report.md) | External emotion-training and combined-training experiment (strict 100 µV external epoch threshold) |
+| [`reports/external_study_report_ptp300.md`](reports/external_study_report_ptp300.md) | Exploratory external qEEG training sensitivity at a 300 µV external threshold |
 | [`docs/HUD_OVERLAY.md`](docs/HUD_OVERLAY.md) | City Car Driving 2.0 HUD setup, controls, hotkeys, troubleshooting |
+| [`docs/MUSE_CONNECTION.md`](docs/MUSE_CONNECTION.md) | Muse 2 / original Muse S (muselsl) device selection, auto-discovery, troubleshooting |
 | [`docs/ATHENA_CONNECTION.md`](docs/ATHENA_CONNECTION.md) | Muse S Athena/OpenMuse connection supervisor, reconnect, doctor |
 | [`docs/guides/SETUP.md`](docs/guides/SETUP.md) | Detailed setup and operating guide |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System architecture and design decisions |
@@ -640,7 +653,7 @@ config/                          # protocol.json, hud.json, game_events.json, la
 - `analysis/train_study_model.py` implements the pre-registered LOSO pipeline: primary logistic regression, inner GroupKFold tuning, bootstrap CI, block-swap permutation, 3-class, personalisation, random forest sensitivity, and driving correlations.
 - The old `train_anxiety_model.py` and legacy model pickles are archived and must **not** be used for study results (heuristic-anxiety target, random row split).
 - Heart rate stays unavailable unless a PPG/heart-rate stream is added; the dashboard reports `N/A` rather than a false `0 BPM`.
-- Muselsl defaults to `Muse-2474` at MAC `00:55:DA:B8:24:74` with `--model legacy`; override with `NEURODRIVE_MUSE_NAME`, `NEURODRIVE_MUSE_ADDRESS`, or `NEURODRIVE_MUSELSL_MODEL`. Set `NEURODRIVE_MUSE_ADDRESS=` (empty) to connect by name instead.
+- Muselsl resolves the headset from `NEURODRIVE_MUSE_ADDRESS` / `NEURODRIVE_MUSE_NAME` / `NEURODRIVE_MUSELSL_MODEL`, then the local git-ignored `data/metadata/muse_device.json`, then BLE auto-discovery; the default protocol is `auto`. Set `NEURODRIVE_MUSE_ADDRESS=` (empty) to force auto-discovery or name-based selection instead of using the saved address.
 - OpenMuse defaults to the Athena MAC in `tools/start_stream.py`; see [`docs/ATHENA_CONNECTION.md`](docs/ATHENA_CONNECTION.md) for connection tuning and diagnostics.
 - `index.html`, the old root `fypdashboard.html`, the old root `start_stream.py`, and old streaming smoke tests are archived under `archive/legacy/`. Older PyQt/backed-up versions are in `archive/backups/` and should not be treated as the active architecture.
 - Run the test suite with `.venv\Scripts\python.exe -m unittest discover -s tests -v`.

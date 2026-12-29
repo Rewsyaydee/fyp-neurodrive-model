@@ -83,7 +83,7 @@
   function statsText(stats) {
     const parts = [ND.fmtMMSS(stats.duration)];
     parts.push(stats.meanAnxiety === null ? "anxiety —" : "mean anxiety " + stats.meanAnxiety.toFixed(1));
-    parts.push(stats.goodPct === null ? "all 4 clean —" : "all 4 clean: " + stats.goodPct + "%");
+    parts.push(stats.goodPct === null ? "valid —" : "valid: " + stats.goodPct + "%");
     return parts.join(" · ");
   }
   function setSaveMessage(text, kind) {
@@ -117,6 +117,9 @@
     const cleanText = hasValid
       ? Number(q.valid_pct).toFixed(0) + "%"
       : ((q.good_pct === undefined || q.good_pct === null) ? "—" : Number(q.good_pct).toFixed(0) + "%");
+    const cleanNote = s.signal_profile === "athena_legacy"
+      ? cleanText + " rows usable (at least 3 of 4 channels clean)"
+      : cleanText + " rows all 4 channels clean";
     const conds = s.conditions || {};
     const condText = Object.keys(conds).filter((key) => conds[key] > 0).map((key) => condMeta(key).short + " " + ND.fmtMMSS(conds[key])).join(" · ") || "no segments";
     const qsched = (detail.questionnaires && detail.questionnaires.schedule) || null;
@@ -125,7 +128,7 @@
       : (s.questionnaire_complete ? "post-calm + post-stress" : (s.questionnaire_missing || []).slice(0, 2).join(", "));
     $("s-stats").innerHTML = [
       statCard("Duration", ND.fmtMMSS(s.duration_s), ND.fmtDuration(s.duration_s)),
-      statCard("EEG quality", qualityText, cleanText + " rows all 4 channels clean"),
+      statCard("EEG quality", qualityText, cleanNote),
       statCard("Feature rows", String((s.counts && s.counts.features) || 0), "live qEEG rows"),
       statCard("G29 telemetry", String((s.counts && s.counts.telemetry) || 0), s.availability.telemetry ? "rows logged" : "no telemetry file"),
       statCard("Driving events", String((s.counts && s.counts.events) || 0), "hard brake / steer / lift-off"),
@@ -331,17 +334,17 @@
         const flag = reliableSeries[index];
         return flag !== null && flag !== undefined && Number(flag) < 0.5 ? null : value;
       }), type: "scatter", mode: "lines",
-      name: "Anxiety (0-100, reliable)", line: { color: "#ff85a2", width: 2 }, yaxis: "y", xaxis: "x",
+      name: "Anxiety (0-100, reliable)", line: { color: "#8f8fff", width: 2.2 }, yaxis: "y", xaxis: "x",
       hovertemplate: "Anxiety %{y:.1f}<extra></extra>"
     });
     traces.push({
       x: detail.features.t, y: detail.features.valid.map((v) => (Number(v) > 0 ? 100 : 0)), type: "scatter", mode: "lines",
-      name: "All 4 channels clean", line: { color: "rgba(68,255,154,0.75)", width: 1.5 },
+      name: "Valid signal", line: { color: "rgba(63,214,138,0.85)", width: 1.8 },
       yaxis: "y2", xaxis: "x", hovertemplate: "All 4 clean %{y}%<extra></extra>"
     });
     traces.push({
       x: detail.features.t, y: detail.features.quality, type: "scatter", mode: "lines",
-      name: "Signal quality", line: { color: "rgba(160,200,255,0.55)", width: 1, dash: "dot" },
+      name: "Signal quality", line: { color: "rgba(124,196,255,0.75)", width: 1.2, dash: "dot" },
       yaxis: "y", xaxis: "x", hovertemplate: "Quality %{y:.0f}<extra></extra>"
     });
 
@@ -364,7 +367,8 @@
         const style = styles[type] || { color: "#94a3b8", symbol: "circle" };
         traces.push({
           x: groups[type].x, y: groups[type].y, text: groups[type].text, type: "scatter", mode: "markers",
-          name: type, marker: { color: style.color, symbol: style.symbol, size: 8, line: { color: "#1a0a11", width: 1 } },
+          name: type, showlegend: false,
+          marker: { color: style.color, symbol: style.symbol, size: 8, line: { color: "#1a0a11", width: 1 } },
           yaxis: "y", xaxis: "x", hovertemplate: "%{text}<extra>" + type + "</extra>"
         });
       });
@@ -377,7 +381,7 @@
       bands.forEach(([key, color]) => {
         traces.push({
           x: detail.features.t, y: detail.features[key], type: "scatter", mode: "lines",
-          name: key + " %", line: { color: color, width: 1.4 }, yaxis: "y2", xaxis: "x2", opacity: 0.9,
+          name: key + " %", showlegend: false, line: { color: color, width: 1.4 }, yaxis: "y2", xaxis: "x2", opacity: 0.9,
           hovertemplate: key + " %{y:.1f}%<extra></extra>"
         });
       });
@@ -385,9 +389,9 @@
 
     if (showControls) {
       const steer = detail.telemetry.steer.map((v) => (v === null || v === undefined ? null : Number(v) * 100));
-      traces.push({ x: detail.telemetry.t, y: steer, type: "scatter", mode: "lines", name: "Steering (x100)", line: { color: "#ff85a2", width: 1.3 }, yaxis: "y3", xaxis: "x3", hovertemplate: "Steering %{y:.0f}<extra></extra>" });
-      traces.push({ x: detail.telemetry.t, y: detail.telemetry.throttle, type: "scatter", mode: "lines", name: "Throttle %", line: { color: "#4ade80", width: 1.3 }, yaxis: "y3", xaxis: "x3", hovertemplate: "Throttle %{y:.0f}%<extra></extra>" });
-      traces.push({ x: detail.telemetry.t, y: detail.telemetry.brake, type: "scatter", mode: "lines", name: "Brake %", line: { color: "#f87171", width: 1.3 }, yaxis: "y3", xaxis: "x3", hovertemplate: "Brake %{y:.0f}%<extra></extra>" });
+      traces.push({ x: detail.telemetry.t, y: steer, type: "scatter", mode: "lines", name: "Steering (x100)", showlegend: false, line: { color: "#8f8fff", width: 1.3 }, yaxis: "y3", xaxis: "x3", hovertemplate: "Steering %{y:.0f}<extra></extra>" });
+      traces.push({ x: detail.telemetry.t, y: detail.telemetry.throttle, type: "scatter", mode: "lines", name: "Throttle %", showlegend: false, line: { color: "#3fd68a", width: 1.3 }, yaxis: "y3", xaxis: "x3", hovertemplate: "Throttle %{y:.0f}%<extra></extra>" });
+      traces.push({ x: detail.telemetry.t, y: detail.telemetry.brake, type: "scatter", mode: "lines", name: "Brake %", showlegend: false, line: { color: "#ff8080", width: 1.3 }, yaxis: "y3", xaxis: "x3", hovertemplate: "Brake %{y:.0f}%<extra></extra>" });
     }
 
     const simple = !ND.isDetailsView();
@@ -415,7 +419,7 @@
       });
       annotations.push({
         x: (seg.start_rel + seg.end_rel) / 2, y: 1.015, xref: "x3", yref: "paper", text: meta.short || meta.id,
-        showarrow: false, font: { size: simple ? 11.5 : 10, color: meta.color }, yanchor: "bottom"
+        showarrow: false, font: { family: "'OpenDyslexic', Verdana, sans-serif", size: simple ? 13 : 12, color: meta.color }, yanchor: "bottom"
       });
     });
 
@@ -428,24 +432,25 @@
       ticktext.push(ND.fmtMMSS(duration));
     }
 
-    const axisBase = { domain: [0, 1], fixedrange: false, gridcolor: "rgba(255,255,255,0.06)", zerolinecolor: "rgba(255,255,255,0.12)", linecolor: "rgba(255,255,255,0.18)", color: "rgba(255,209,220,0.62)" };
+    const axisBase = { domain: [0, 1], fixedrange: false, gridcolor: "rgba(242,242,242,0.10)", zerolinecolor: "rgba(242,242,242,0.16)", linecolor: "rgba(242,242,242,0.22)", color: "rgba(242,242,242,0.74)" };
+    const fontFamily = "'OpenDyslexic', Verdana, sans-serif";
     const layout = {
       height: timelineHeight,
-      margin: simple ? { l: 64, r: 18, t: 64, b: 46 } : { l: 62, r: 18, t: 58, b: 44 },
+      margin: simple ? { l: 104, r: 22, t: 112, b: 60 } : { l: 98, r: 22, t: 104, b: 56 },
       paper_bgcolor: "rgba(0,0,0,0)",
       plot_bgcolor: "rgba(0,0,0,0)",
-      font: { color: "#ffe6ee", size: simple ? 12.5 : 11 },
+      font: { family: fontFamily, color: "#f2f2f2", size: simple ? 14 : 13 },
       showlegend: true,
-      legend: { orientation: "h", x: 0, y: 1.11, font: { size: simple ? 11.5 : 10 }, bgcolor: "rgba(0,0,0,0)" },
+      legend: { orientation: "h", x: 0, y: 1.25, font: { family: fontFamily, size: simple ? 12.5 : 12 }, bgcolor: "rgba(0,0,0,0)" },
       hovermode: "closest",
       shapes: shapes,
       annotations: annotations,
       xaxis: Object.assign({}, axisBase, { anchor: "y", showticklabels: false }),
-      yaxis: Object.assign({}, axisBase, { domain: [0.69, 0.985], title: { text: "Anxiety / quality", font: { size: 10 } }, range: [0, 112], fixedrange: false }),
+      yaxis: Object.assign({}, axisBase, { domain: [0.69, 0.985], title: { text: "Anxiety", font: { size: 12 }, standoff: 6 }, range: [0, 112], fixedrange: false }),
       xaxis2: Object.assign({}, axisBase, { anchor: "y2", showticklabels: false, matches: "x" }),
-      yaxis2: Object.assign({}, axisBase, { domain: [0.39, 0.63], title: { text: "Band power (%)", font: { size: 10 } }, fixedrange: false }),
-      xaxis3: Object.assign({}, axisBase, { anchor: "y3", matches: "x", tickmode: "array", tickvals: tickvals, ticktext: ticktext, title: { text: "Elapsed from session start (mm:ss)", font: { size: 11 } } }),
-      yaxis3: Object.assign({}, axisBase, { domain: [0.0, 0.30], title: { text: "Controls (steer &times;100, %)", font: { size: 10 } }, range: [-110, 110], fixedrange: false })
+      yaxis2: Object.assign({}, axisBase, { domain: [0.39, 0.63], title: { text: "Bands", font: { size: 12 }, standoff: 6 }, fixedrange: false }),
+      xaxis3: Object.assign({}, axisBase, { anchor: "y3", matches: "x", tickmode: "array", tickvals: tickvals, ticktext: ticktext, title: { text: "Elapsed (mm:ss)", font: { size: 12.5 } } }),
+      yaxis3: Object.assign({}, axisBase, { domain: [0.0, 0.30], title: { text: "Controls", font: { size: 12 }, standoff: 6 }, range: [-110, 110], fixedrange: false })
     };
     const config = { displaylogo: false, responsive: true, modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"] };
     Plotly.react(container, traces, layout, config);

@@ -1,16 +1,16 @@
 # NeuroDrive Wavelet Study Report (AF8 + TP9 only)
 
-Generated: 2026-12-24T18:00:22
+Generated: 2026-12-29T10:59:27
 
 ## 1. Executive summary
 
 - **Target accuracy:** 80.0%. **Verdict: NOT ACHIEVED** on the held-out driving test set.
-- Selected pipeline: `dwt_db4_L6_log_energy` + `LR_C0.1` (selected using emotion leave-one-session-out CV only; driving test frozen).
-- Emotion CV accuracy: **57.3%** (balanced 57.3%); 95% session-bootstrap CI accuracy [51.6%, 66.9%], balanced [52.6%, 67.0%].
-- Driving test accuracy: **45.5%** (balanced 48.7%); 95% CI accuracy [41.7%, 49.5%], balanced [46.2%, 51.4%]; majority-class baseline accuracy 55.2%.
-- Data: 6 included sessions, 798 valid emotion epochs (+1=385, -1=413), 3534 driving epochs (CALM/+1=1584, STRESS/-1=1950).
-- Runtime: 79.8 s. No synthetic or fabricated data were used.
-- MFCC comparison (same splits): emotion CV 56.4% (balanced 56.7%); driving accuracy 46.7% (balanced 47.9%).
+- Selected pipeline: `dwt_db4_L6_entropy` + `RBF_SVM_C1` (selected using emotion leave-one-session-out CV only; driving test frozen).
+- Emotion CV accuracy: **60.5%** (balanced 60.5%); 95% session-bootstrap CI accuracy [55.3%, 65.9%], balanced [55.3%, 66.0%].
+- Driving test accuracy: **52.1%** (balanced 52.6%); 95% CI accuracy [46.8%, 57.5%], balanced [47.4%, 57.6%]; majority-class baseline accuracy 52.5%.
+- Data: 15 included sessions, 2376 valid emotion epochs (+1=1200, -1=1176), 8740 driving epochs (CALM/+1=4148, STRESS/-1=4592).
+- Runtime: 335.2 s. No synthetic or fabricated data were used.
+- MFCC comparison (same splits): emotion CV 58.9% (balanced 58.9%); driving accuracy 53.7% (balanced 54.2%).
 
 ## 2. Data audit and frozen split
 
@@ -21,10 +21,19 @@ AF8 and TP9 are the only channels loaded. AF7 and TP10 are removed completely. S
 | Session | HAPPY s | CALM video s | SAD s | FEAR s | CALM drive s | STRESS drive s | Overrides |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Mansur | 60.0 | 60.0 | 60.0 | 60.0 | 753.9 | 360.0 | 1 |
+| ailhakim | 60.0 | 60.0 | 60.0 | 60.0 | 360.0 | 360.0 | 0 |
 | aiman | 60.0 | 60.0 | 60.0 | 60.0 | 360.0 | 474.5 | 1 |
+| aliya | 60.0 | 60.0 | 60.0 | 60.0 | 437.7 | 360.0 | 0 |
+| dhina | 60.0 | 60.0 | 60.0 | 60.0 | 360.0 | 360.0 | 0 |
+| fatehbotakrotu | 60.0 | 60.0 | 60.0 | 60.0 | 360.0 | 360.0 | 0 |
 | imranbetulmunshi | 60.0 | 60.0 | 60.0 | 60.0 | 360.0 | 360.0 | 0 |
+| irdhina | 60.0 | 60.0 | 60.0 | 60.0 | 388.8 | 360.0 | 0 |
 | jemansyahmadi | 60.0 | 60.0 | 60.0 | 60.0 | 360.0 | 360.0 | 1 |
+| khadijah | 60.0 | 60.0 | 60.0 | 60.0 | 360.0 | 360.0 | 0 |
 | mainmin | 60.0 | 60.0 | 60.0 | 60.0 | 360.0 | 483.2 | 0 |
+| nadia | 60.0 | 60.0 | 60.0 | 60.0 | 360.0 | 360.0 | 1 |
+| pojey | 60.0 | 60.0 | 60.0 | 60.0 | 360.0 | 360.0 | 1 |
+| salsabila | 60.0 | 60.0 | 60.0 | 60.0 | 360.0 | 374.1 | 0 |
 | syahmiwajdi_2 | 60.0 | 60.0 | 60.0 | 60.0 | 360.0 | 360.0 | 1 |
 
 ### Epoch/quality coverage
@@ -32,15 +41,24 @@ AF8 and TP9 are the only channels loaded. AF7 and TP10 are removed completely. S
 | Session | Emotion valid/total (%) | Driving CALM valid/total | Driving STRESS valid/total |
 |---|---:|---:|---:|
 | Mansur | 161/192 (83.9%) | 294/351 (83.8%) | 299/347 (86.2%) |
+| ailhakim | 185/192 (96.4%) | 303/347 (87.3%) | 343/347 (98.8%) |
 | aiman | 186/192 (96.9%) | 288/347 (83.0%) | 396/461 (85.9%) |
+| aliya | 176/192 (91.7%) | 355/404 (87.9%) | 324/347 (93.4%) |
+| dhina | 190/192 (99.0%) | 332/347 (95.7%) | 343/347 (98.8%) |
+| fatehbotakrotu | 188/192 (97.9%) | 316/347 (91.1%) | 328/347 (94.5%) |
 | imranbetulmunshi | 99/192 (51.6%) | 122/347 (35.2%) | 192/347 (55.3%) |
+| irdhina | 192/192 (100.0%) | 179/356 (50.3%) | 214/327 (65.4%) |
 | jemansyahmadi | 73/192 (38.0%) | 285/327 (87.2%) | 287/347 (82.7%) |
+| khadijah | 166/192 (86.5%) | 318/347 (91.6%) | 298/347 (85.9%) |
 | mainmin | 155/192 (80.7%) | 316/347 (91.1%) | 453/470 (96.4%) |
+| nadia | 189/192 (98.4%) | 325/347 (93.7%) | 313/327 (95.7%) |
+| pojey | 169/192 (88.0%) | 330/347 (95.1%) | 345/347 (99.4%) |
+| salsabila | 123/192 (64.1%) | 106/347 (30.5%) | 134/340 (39.4%) |
 | syahmiwajdi_2 | 124/192 (64.6%) | 279/306 (91.2%) | 323/347 (93.1%) |
 
-Excluded sessions: 17 (short/missing emotion or driving stages); full list in `artifacts/wavelet_study/audit_sessions.csv`. `furqanazman` is an excluded dry-run/test recording.
+Excluded sessions: 32 (short/missing emotion or driving stages); full list in `artifacts/wavelet_study/audit_sessions.csv`. `furqanazman` is an excluded dry-run/test recording.
 
-Raw EEG timestamp gaps (> 2 s): Mansur 637.4 s, aiman 20.2 s, jemansyahmadi 41.2 s, syahmiwajdi_2 20.9 s. Line charts break the line at long gaps.
+Raw EEG timestamp gaps (> 2 s): Mansur 637.4 s, aiman 20.2 s, aliya 20.8 s, irdhina 20.4 s, jemansyahmadi 41.2 s, nadia 20.5 s, pojey 21.6 s, salsabila 21.3 s, syahmiwajdi_2 20.9 s. Line charts break the line at long gaps.
 
 ## 3. Wavelet feature extraction
 
@@ -65,91 +83,109 @@ Emotion training: HAPPY = +1, CALM (emotion video) = +1, FEAR = -1, SAD = -1. Dr
 
 ## 5. Emotion training and model selection
 
-- Valid emotion epochs: 798 across 6 sessions (+1=385, -1=413).
+- Valid emotion epochs: 2376 across 15 sessions (+1=1200, -1=1176).
 - Outer evaluation: leave-one-session-out by participant/session; scalers fit inside training folds only. Candidate models: LR (C 0.1, 1), Linear SVM (C 0.1), RBF SVM (C 1, 10), ExtraTrees (300 trees).
 
 Top 10 candidates by emotion CV balanced accuracy:
 
 | Feature variant | Model | Dim | CV accuracy | CV balanced acc | CV macro F1 |
 |---|---|---:|---:|---:|---:|
-| dwt_db4_L6_log_energy | LR_C0.1 | 14 | 57.3% | 57.3% | 0.573 |
-| dwt_db4_L5_log_energy | LinearSVM_C0.1 | 12 | 57.3% | 57.3% | 0.573 |
-| dwt_db4_L6_log_energy | LR_C1 | 14 | 57.1% | 57.2% | 0.571 |
-| dwt_db4_L6_log_energy | LinearSVM_C0.1 | 14 | 57.1% | 57.2% | 0.571 |
-| dwt_db4_L5_log_energy | LR_C0.1 | 12 | 56.1% | 56.2% | 0.561 |
-| dwt_db4_L6_entropy | LR_C0.1 | 16 | 56.1% | 56.2% | 0.561 |
-| dwt_db4_L6_entropy | LinearSVM_C0.1 | 16 | 56.1% | 56.2% | 0.561 |
-| dwt_db4_L6_full | LinearSVM_C0.1 | 30 | 56.1% | 56.2% | 0.561 |
-| dwt_db4_L6_entropy | LR_C1 | 16 | 56.0% | 56.1% | 0.560 |
-| dwt_db4_L5_log_energy | LR_C1 | 12 | 56.0% | 56.1% | 0.560 |
+| dwt_db4_L6_entropy | RBF_SVM_C1 | 16 | 60.5% | 60.5% | 0.605 |
+| dwt_db4_L6_log_energy | RBF_SVM_C1 | 14 | 60.4% | 60.3% | 0.603 |
+| dwt_db4_L5_log_energy | ExtraTrees300 | 12 | 60.2% | 60.2% | 0.602 |
+| dwt_sym4_L6_full | RBF_SVM_C1 | 30 | 60.1% | 60.1% | 0.601 |
+| dwt_db4_L5_log_energy | RBF_SVM_C1 | 12 | 60.1% | 60.1% | 0.600 |
+| cwt_morlet_nc4_power | RBF_SVM_C1 | 18 | 59.9% | 59.9% | 0.597 |
+| dwt_sym4_L6_full | ExtraTrees300 | 30 | 59.7% | 59.6% | 0.596 |
+| dwt_db4_L6_full | RBF_SVM_C1 | 30 | 59.5% | 59.5% | 0.594 |
+| dwt_db4_L6_entropy | RBF_SVM_C10 | 16 | 59.5% | 59.5% | 0.594 |
+| dwt_db4_L6_full | ExtraTrees300 | 30 | 59.3% | 59.2% | 0.592 |
 
 Full table: `artifacts/wavelet_study/candidate_cv_results.csv`.
 
-Selected by CV (balanced accuracy primary): **dwt_db4_L6_log_energy + LR_C0.1**.
+Selected by CV (balanced accuracy primary): **dwt_db4_L6_entropy + RBF_SVM_C1**.
 
-- Emotion CV: accuracy **57.3%**, balanced **57.3%**, macro F1 0.573, ROC-AUC 0.576.
-- 95% session-bootstrap CI: accuracy [51.6%, 66.9%], balanced [52.6%, 67.0%].
-- Confusion matrix (true rows -1, +1; predicted cols -1, +1): [[229, 184], [157, 228]].
+- Emotion CV: accuracy **60.5%**, balanced **60.5%**, macro F1 0.605, ROC-AUC 0.644.
+- 95% session-bootstrap CI: accuracy [55.3%, 65.9%], balanced [55.3%, 66.0%].
+- Confusion matrix (true rows -1, +1; predicted cols -1, +1): [[693, 483], [455, 745]].
 
 ## 6. External driving test results
 
-- **Accuracy: 45.5%** (target 80.0%); balanced accuracy **48.7%**.
-- 95% session-cluster bootstrap CI: accuracy [41.7%, 49.5%], balanced [46.2%, 51.4%].
-- Majority baseline accuracy: 55.2%; macro F1: 0.417; ROC-AUC: 0.474.
-- Confusion matrix (true rows -1 STRESS, +1 CALM; predicted cols -1, +1): [[354, 1596], [329, 1255]].
-- Anxiety (STRESS, -1) recall: 18.2%; Positive (CALM, +1) recall: 79.2%.
+- **Accuracy: 52.1%** (target 80.0%); balanced accuracy **52.6%**.
+- 95% session-cluster bootstrap CI: accuracy [46.8%, 57.5%], balanced [47.4%, 57.6%].
+- Majority baseline accuracy: 52.5%; macro F1: 0.519; ROC-AUC: 0.535.
+- Confusion matrix (true rows -1 STRESS, +1 CALM; predicted cols -1, +1): [[1995, 2597], [1590, 2558]].
+- Anxiety (STRESS, -1) recall: 43.4%; Positive (CALM, +1) recall: 61.7%.
 
 ### Per-session driving metrics
 
 | Session | n | accuracy | balanced acc | anxiety recall | positive recall |
 |---|---:|---:|---:|---:|---:|
-| Mansur | 593 | 46.0% | 46.3% | 19.4% | 73.1% |
-| aiman | 684 | 45.0% | 49.8% | 19.4% | 80.2% |
-| imranbetulmunshi | 314 | 40.8% | 45.3% | 25.0% | 65.6% |
-| jemansyahmadi | 572 | 53.8% | 54.0% | 13.6% | 94.4% |
-| mainmin | 769 | 39.0% | 45.0% | 11.5% | 78.5% |
-| syahmiwajdi_2 | 602 | 48.5% | 50.4% | 24.8% | 76.0% |
+| Mansur | 593 | 47.7% | 47.9% | 28.1% | 67.7% |
+| ailhakim | 646 | 69.5% | 69.1% | 75.2% | 63.0% |
+| aiman | 684 | 33.9% | 35.4% | 26.3% | 44.4% |
+| aliya | 679 | 36.8% | 35.7% | 10.2% | 61.1% |
+| dhina | 675 | 66.2% | 66.3% | 58.9% | 73.8% |
+| fatehbotakrotu | 644 | 51.1% | 51.5% | 28.4% | 74.7% |
+| imranbetulmunshi | 314 | 55.1% | 46.4% | 85.4% | 7.4% |
+| irdhina | 393 | 51.7% | 48.9% | 79.4% | 18.4% |
+| jemansyahmadi | 572 | 52.6% | 52.7% | 23.7% | 81.8% |
+| khadijah | 616 | 58.1% | 59.3% | 95.3% | 23.3% |
+| mainmin | 769 | 49.0% | 52.5% | 33.1% | 71.8% |
+| nadia | 638 | 49.8% | 49.5% | 31.9% | 67.1% |
+| pojey | 675 | 51.9% | 52.7% | 13.3% | 92.1% |
+| salsabila | 240 | 60.4% | 57.6% | 82.1% | 33.0% |
+| syahmiwajdi_2 | 602 | 56.1% | 57.4% | 39.9% | 74.9% |
 
 ## 7. Continuous score line charts
 
 Score = `P(+1) - P(-1) = 2*P(+1) - 1` in [-1, +1]; > 0 positive emotion, < 0 anxiety, 0 neutral. A 15-epoch centred rolling median is overlaid on raw epoch scores.
 
 - `artifacts/wavelet_study/line_charts/line_chart_Mansur.png`
+- `artifacts/wavelet_study/line_charts/line_chart_ailhakim.png`
 - `artifacts/wavelet_study/line_charts/line_chart_aiman.png`
+- `artifacts/wavelet_study/line_charts/line_chart_aliya.png`
+- `artifacts/wavelet_study/line_charts/line_chart_dhina.png`
+- `artifacts/wavelet_study/line_charts/line_chart_fatehbotakrotu.png`
 - `artifacts/wavelet_study/line_charts/line_chart_imranbetulmunshi.png`
+- `artifacts/wavelet_study/line_charts/line_chart_irdhina.png`
 - `artifacts/wavelet_study/line_charts/line_chart_jemansyahmadi.png`
+- `artifacts/wavelet_study/line_charts/line_chart_khadijah.png`
 - `artifacts/wavelet_study/line_charts/line_chart_mainmin.png`
+- `artifacts/wavelet_study/line_charts/line_chart_nadia.png`
+- `artifacts/wavelet_study/line_charts/line_chart_pojey.png`
+- `artifacts/wavelet_study/line_charts/line_chart_salsabila.png`
 - `artifacts/wavelet_study/line_charts/line_chart_syahmiwajdi_2.png`
 - `artifacts/wavelet_study/line_charts/line_chart_all_sessions.png`
 
 ## 8. Sensitivity analyses
 
-- **4_complete_questionnaire_sessions_only**: n_train_epochs 544, n_test_epochs 2451, accuracy 47.7%, balanced_accuracy 49.4%
-- **driving_trim_0s**: n_test_epochs 3629, accuracy 45.7%, balanced_accuracy 48.8%
-- **driving_trim_30s**: n_test_epochs 3059, accuracy 45.0%, balanced_accuracy 48.9%
+- **complete_questionnaire_sessions_only**: n_train_epochs 2122, n_test_epochs 7657, accuracy 51.8%, balanced_accuracy 52.1%
+- **driving_trim_0s**: n_test_epochs 8967, accuracy 51.9%, balanced_accuracy 52.4%
+- **driving_trim_30s**: n_test_epochs 7517, accuracy 51.4%, balanced_accuracy 51.9%
 
 ## 9. Comparison with MFCC (same data/splits)
 
 | Method | Emotion CV accuracy | Emotion CV balanced | Driving accuracy | Driving balanced |
 |---|---:|---:|---:|---:|
-| MFCC (v5_f0.25_h0.125_m26_c13_mean + RBF_SVM_C1) | 56.4% | 56.7% | 46.7% | 47.9% |
-| Wavelet (dwt_db4_L6_log_energy + LR_C0.1) | 57.3% | 57.3% | 45.5% | 48.7% |
+| MFCC (v6_f0.25_h0.125_m26_c13_c0 + ExtraTrees300) | 58.9% | 58.9% | 53.7% | 54.2% |
+| Wavelet (dwt_db4_L6_entropy + RBF_SVM_C1) | 60.5% | 60.5% | 52.1% | 52.6% |
 
 ## 10. Failure analysis: why 80% was not reached
 
-The frozen pipeline reached **45.5%** accuracy on the driving test vs the 80.0% target and a 55.2% majority baseline. The evidence points to these root causes:
+The frozen pipeline reached **52.1%** accuracy on the driving test vs the 80.0% target and a 52.5% majority baseline. The evidence points to these root causes:
 
-- Random epoch 5-fold CV on the selected wavelet features gave 60.3%, while grouped leave-one-session-out CV gave 57.3%. Overlapping 2 s epochs leak session-specific information under random splits; the grouped result is the honest estimate.
-- Simple AF8/TP9 band-power baseline with identical grouped CV reached 48.1% accuracy (48.2% balanced), near chance.
-- Even a supervised diagnostic trained directly on driving labels (not the requested emotion-trained model) reached only 54.5% accuracy (55.0% balanced) in leave-one-session-out CV with the selected wavelet features, vs 55.2% majority baseline.
-- Signal quality is modest: 69.3% of possible emotion epochs and 81.4% of possible driving epochs passed the two-channel artifact checks; only 6 sessions (minimum sample 12 not met); signal-quality overrides were used in: Mansur, aiman, jemansyahmadi, syahmiwajdi_2.
+- Random epoch 5-fold CV on the selected wavelet features gave 70.5%, while grouped leave-one-session-out CV gave 60.5%. Overlapping 2 s epochs leak session-specific information under random splits; the grouped result is the honest estimate.
+- Simple AF8/TP9 band-power baseline with identical grouped CV reached 55.3% accuracy (55.3% balanced), near chance.
+- Even a supervised diagnostic trained directly on driving labels (not the requested emotion-trained model) reached only 52.8% accuracy (52.9% balanced) in leave-one-session-out CV with the selected wavelet features, vs 52.5% majority baseline.
+- Signal quality is modest: 82.5% of possible emotion epochs and 82.4% of possible driving epochs passed the two-channel artifact checks; only 15 sessions (minimum sample 12 not met); signal-quality overrides were used in: Mansur, aiman, jemansyahmadi, nadia, pojey, syahmiwajdi_2.
 - Label/domain mismatch: training uses 60 s emotion-video stages (happy/calm vs fear/sad), testing uses calm vs stressful simulated driving. Wavelet features cannot bridge a construct/domain mismatch on their own.
 - Wavelet limitations on this dataset: only 2 channels, short 2 s epochs (less than one low-delta Morlet cycle with high n_cycles), low alpha power, noisy contacts and raw gaps; CWT edge effects and DWT boundary handling add variance on short epochs.
 
 ## 11. Limitations and next steps
 
-- Only 6 sessions (4 complete-questionnaire + older full-stage) were usable; minimum sample 12 is not met. Adjacent 2 s epochs overlap by 1 s.
-- AF7/TP10 were removed as instructed; two channels prevent spatial filtering/ICA. Signal overrides were used in: Mansur, aiman, jemansyahmadi, syahmiwajdi_2.
+- Only 15 sessions (13 complete-questionnaire + older full-stage) were usable; minimum sample 12 is not met. Adjacent 2 s epochs overlap by 1 s.
+- AF7/TP10 were removed as instructed; two channels prevent spatial filtering/ICA. Signal overrides were used in: Mansur, aiman, jemansyahmadi, nadia, pojey, syahmiwajdi_2.
 - Emotion video labels (happy/calm vs fear/sad) are a different construct/domain from calm vs stress driving; wavelets cannot fix label mismatch.
 - Low delta/alpha power, 256 Hz sampling and noisy contacts limit the signal available to DWT/CWT; 2 s epochs are short for low-frequency wavelets and CWT boundary effects.
 - Next: collect >=12-15 clean participants without overrides, fix recording gaps, use task-matched labels, and validate with participant-level nested CV before comparing wavelet, band-power and MFCC features.

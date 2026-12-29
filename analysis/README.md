@@ -13,6 +13,13 @@ section/appendix, not to validate the anxiety model clinically.
 | `export_study_dataset.py` | Exports Ready sessions into the frozen `data/processed/study_v1/` dataset + manifest. |
 | `manipulation_check.py` | H1 manipulation check (STAI-6, SAM, NASA-TLX, SSQ, stress rating). |
 | `train_study_model.py` | Pre-registered LOSO model, bootstrap CI, permutation test, secondary analyses and figures. |
+| `qeeg_study.py` | Matched AF8+TP9 qEEG band-power emotion/driving study. |
+| `mfcc_study.py`, `mfcc_study_4ch.py` | 2-channel and strict 4-channel MFCC emotion/driving studies. |
+| `wavelet_study.py` | 2-channel DWT/CWT wavelet emotion/driving study. |
+| `external_eeg_ingest.py` | Anonymises and audits the external 31-participant EEG dataset into `EXT01`–`EXT31`. |
+| `external_study.py` | External-only and combined emotion training on AF8+TP9 features. |
+| `emotion_classifier_study.py` | Pooled 4-channel emotion/anxiety classifier (FEAR+SAD vs HAPPY+CALM) with participant-grouped CV, relaxed external cleaning and frozen driving test. |
+| `compare_studies.py` | Builds the head-to-head reports from saved metrics. |
 | `README.md` | This guide. |
 
 The old demo trainer (`train_anxiety_model.py`) and legacy model pickles were

@@ -69,6 +69,18 @@ def questionnaire_shared_js():
     return send_from_directory(ROOT / "static", "questionnaire.js")
 
 
+@app.route("/assets/neurodrive-theme.css")
+def shared_theme_css():
+    """Serve the shared OpenDyslexic/Hermes-inspired theme for both dashboards."""
+    return send_from_directory(ROOT / "static", "neurodrive-theme.css")
+
+
+@app.route("/assets/fonts/opendyslexic/<path:filename>")
+def shared_font_file(filename: str):
+    """Serve bundled OpenDyslexic WOFF2 files to the Review dashboard."""
+    return send_from_directory(ROOT / "static" / "fonts" / "opendyslexic", filename)
+
+
 @app.route("/compare")
 def compare_page():
     return render_template("review_compare.html", active_page="compare")

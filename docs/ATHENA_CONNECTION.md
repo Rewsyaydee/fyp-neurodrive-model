@@ -4,6 +4,12 @@ How NeuroDrive connects to the **Muse S Athena** through OpenMuse, what the
 launcher does when the Bluetooth link drops, and how to diagnose problems
 before a recording session.
 
+> **Muse 2 or original Muse S?** Use launcher option `1` (muselsl), not
+> OpenMuse. Original Muse S headbands (`MuseS-XXXX`, older GATT protocol) are
+> covered in [`MUSE_CONNECTION.md`](MUSE_CONNECTION.md). If OpenMuse connects
+> but reports that characteristics `273e0013-...` / `273e0014-...` were not
+> found, the headset is not an Athena.
+
 ## Quick start
 
 1. Turn the Muse S Athena on and keep it near the computer.
@@ -23,6 +29,28 @@ before a recording session.
 The session stays open through drops. Short gaps are marked in the raw marker
 file (`STREAM_LOST`, `STREAM_RECONNECTED`, `SIGNAL_GAP_START/END`) and counted on
 the dashboard, so interrupted data is never mistaken for clean data.
+
+## Signal-collection profile (Athena legacy/relaxed)
+
+Muse S Athena (option `2`) uses the less-strict **`athena_legacy`** collection
+profile, which restores the pre-preflight behaviour for this headset:
+
+- No 5-second all-4-channel preflight block: the protocol starts as soon as the
+  Athena EEG stream connects.
+- Live warnings and the 50 Hz/clipping diagnostics still appear, but they do not
+  block collection.
+- An epoch counts as valid for Review readiness when at least **3 of 4 channels**
+  are clean; if per-channel counts are unavailable, the old `quality >= 70`
+  rule is used.
+- Muse 2 / original Muse S (option `1`) is unchanged and still uses the strict
+  all-4-channel preflight (`NEURODRIVE_SIGNAL_PROFILE=strict`).
+- The matched 2-channel MFCC/qEEG/wavelet analyses and the strict 4-channel
+  transparency report are unchanged.
+
+`tools/start_stream.py` sets `NEURODRIVE_SIGNAL_PROFILE=athena_legacy` for
+launcher option `2`. Manual `python app.py` runs also auto-detect Athena from
+the `Muse-EEG (<MAC>)` stream name. To force the strict profile for Athena,
+set `NEURODRIVE_SIGNAL_PROFILE=strict`.
 
 ## What the launcher does (drop protection)
 

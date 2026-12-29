@@ -200,6 +200,7 @@
     const goodPct = Number(hasValid ? quality.valid_pct : quality.good_pct);
     const qualityText = Number.isFinite(goodPct) ? goodPct.toFixed(0) + "%" : "&mdash;";
     const meanText = (quality.mean === null || quality.mean === undefined) ? "&mdash;" : Number(quality.mean).toFixed(0);
+    const qualityMode = session.signal_profile === "athena_legacy" ? "3-of-4 usable" : "all 4 clean";
     const actionLabel = session.status === "needs_labels" ? "Label session" : "Review";
     return '<a class="session-card status-' + ND.escapeHtml(session.status) + '" href="/session/' + encodeURIComponent(session.id) + '">' +
       '<div class="sc-head">' +
@@ -207,7 +208,7 @@
         ND.statusPill(session.status, session.status_label) +
       '</div>' +
       '<div class="sc-meta">' + ND.escapeHtml(ND.fmtDate(session.started_at)) + ' &middot; <span class="mono">' + ND.fmtMMSS(session.duration_s) + '</span></div>' +
-      '<div class="sc-quality">' + ND.qualityBar(goodPct) + '<b>' + qualityText + '</b><span class="dim">all 4 clean &middot; mean ' + meanText + '</span></div>' +
+      '<div class="sc-quality">' + ND.qualityBar(goodPct) + '<b>' + qualityText + '</b><span class="dim">' + qualityMode + ' &middot; mean ' + meanText + '</span></div>' +
       '<div class="sc-line"><span class="sc-k">Conditions</span>' + conditionsHtml(session) + '</div>' +
       '<div class="sc-line"><span class="sc-k">Tags</span>' + tagsHtml(session) + '</div>' +
       '<div class="sc-foot">' +
@@ -264,13 +265,14 @@
       const goodPct = Number(hasValid ? quality.valid_pct : quality.good_pct);
       const qualityText = Number.isFinite(goodPct) ? goodPct.toFixed(0) + "%" : "&mdash;";
       const meanText = (quality.mean === null || quality.mean === undefined) ? "&mdash;" : Number(quality.mean).toFixed(0);
+      const qualityMode = session.signal_profile === "athena_legacy" ? "3-of-4 usable" : "all 4 clean";
       const actionLabel = session.status === "needs_labels" ? "Label" : "Review";
       return '<tr>' +
         '<td><a href="/session/' + encodeURIComponent(session.id) + '" style="font-weight:650; font-size:13px;">' + ND.escapeHtml(sessionName(session)) + '</a>' +
           '<div class="dim tiny">' + ND.escapeHtml(ND.fmtDate(session.started_at)) + '</div></td>' +
         '<td>' + ND.statusPill(session.status, session.status_label) + '</td>' +
         '<td class="num mono">' + ND.fmtMMSS(session.duration_s) + '</td>' +
-        '<td><div style="display:flex; align-items:center; gap:6px;">' + ND.qualityBar(goodPct) + '<span class="mono small">' + qualityText + '</span></div><div class="dim tiny">all 4 clean &middot; mean ' + meanText + '</div></td>' +
+        '<td><div style="display:flex; align-items:center; gap:6px;">' + ND.qualityBar(goodPct) + '<span class="mono small">' + qualityText + '</span></div><div class="dim tiny">' + qualityMode + ' &middot; mean ' + meanText + '</div></td>' +
         '<td>' + conditionsHtml(session) + '</td>' +
         '<td>' + tagsHtml(session) + '</td>' +
         '<td>' + availabilityChips(session) + '</td>' +

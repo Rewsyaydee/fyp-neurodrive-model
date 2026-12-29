@@ -128,6 +128,7 @@ def epoch_quality(
     channel_names: Sequence[str] = CHANNELS,
     config: ArtifactConfig | None = None,
     raw_epoch: np.ndarray | None = None,
+    usable_min_channels: int | None = None,
 ) -> Dict[str, object]:
     """Combine channel checks into an epoch-level quality record.
 
@@ -155,6 +156,11 @@ def epoch_quality(
     bad = list(bad_reasons)
     good_count = len(channel_names) - len(bad)
     mean_score = float(np.mean(list(scores.values()))) if scores else 0.0
+    try:
+        required_valid = int(usable_min_channels) if usable_min_channels is not None else len(channel_names)
+    except (TypeError, ValueError):
+        required_valid = len(channel_names)
+    required_valid = max(1, min(len(channel_names), required_valid))
     return {
         "bad_channels": bad,
         "bad_channel_count": len(bad),
@@ -166,5 +172,5 @@ def epoch_quality(
         "bad_reasons": [
             f"{name}:{'+'.join(reasons)}" for name, reasons in bad_reasons.items()
         ],
-        "usable": bool(good_count == len(channel_names)),
+        "usable": bool(good_count >= required_valid),
     }

@@ -190,6 +190,82 @@ class LiveSessionTests(unittest.TestCase):
         self.assertEqual(rows[0]["anxiety_reliable"], "1")
         self.assertIn("clean-channel median", rows[0]["anxiety_method"])
 
+    def test_live_payload_reports_clipped_mains_diagnostics(self) -> None:
+        self.manager.start_session("MAINS01")
+        fs = 256.0
+        count = int(fs * 2.0)
+        t = np.arange(count) / fs
+        clipped = np.clip(1500.0 * np.sin(2.0 * np.pi * 50.0 * t), -1000.0, 999.5)
+        with self.manager._lock:
+            self.manager._sample_rate = fs
+            self.manager._buffer = [deque(clipped.tolist(), maxlen=count) for _ in range(4)]
+            self.manager._last_sample_lsl = 1000.0
+        self.manager._update_features()
+        payload = self.manager._latest_payload
+        self.assertEqual(payload["signal_issue"], "mains_clipping")
+        self.assertEqual(payload["signal_diagnostics"]["line_noise_hz"], 50.0)
+        self.assertIn("AF7", payload["signal_diagnostics"]["clipped_channels"])
+        self.assertIn("clipping", payload["signal_hint"])
+        self.assertEqual(payload["bad_channels"], "AF7;AF8;TP9;TP10")
+
+    def test_athena_legacy_profile_skips_preflight_and_accepts_three_of_four(self) -> None:
+        protocol_config = load_protocol_config()
+        protocol_config["questionnaire_gates"]["enabled"] = False
+        athena = LiveSessionManager(
+            self.data_dir,
+            protocol_config=protocol_config,
+            signal_profile="athena_legacy",
+        )
+        try:
+            state = athena.start_session("ATHENA01")
+            self.assertEqual(state["signal_profile"], "athena_legacy")
+            self.assertEqual(state["signal_check"]["status"], "disabled")
+            self.assertTrue(state["signal_check"]["passed"])
+            self._fill_clean_epoch(athena, noisy=True)
+            payload = athena._latest_payload
+            self.assertEqual(payload["signal_profile"], "athena_legacy")
+            self.assertTrue(payload["signal_usable"])
+            self.assertEqual(payload["bad_channels"], "AF7")
+            athena.end_session()
+        finally:
+            athena.close()
+        meta = json.loads((self.data_dir / "raw" / "ATHENA01_session.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["signal_profile"], "athena_legacy")
+
+    def test_default_profile_stays_strict(self) -> None:
+        state = self.manager.start_session("STRICT01")
+        self.assertEqual(state["signal_profile"], "strict")
+        self.assertEqual(state["signal_check"]["status"], "checking")
+        self.assertFalse(state["signal_check"]["passed"])
+        self._fill_clean_epoch(self.manager, noisy=True)
+        payload = self.manager._latest_payload
+        self.assertEqual(payload["signal_profile"], "strict")
+        self.assertFalse(payload["signal_usable"])
+        self.manager.end_session()
+
+    def test_recent_eeg_filtered_is_display_only(self) -> None:
+        self.manager.start_session("FILTER01")
+        fs = 256.0
+        with self.manager._lock:
+            self.manager._sample_rate = fs
+            self.manager._eeg_recent.clear()
+            for index in range(512):
+                timestamp = 1000.0 + index / fs
+                values = [
+                    1000.0 + 20.0 * np.sin(2.0 * np.pi * 10.0 * (index / fs) + phase)
+                    for phase in (0.0, 0.5, 1.0, 1.5)
+                ]
+                self.manager._eeg_recent.append((timestamp, values))
+        raw = self.manager.recent_eeg(10.0, filtered=False)
+        filtered = self.manager.recent_eeg(10.0, filtered=True)
+        self.assertFalse(raw["filtered"])
+        self.assertTrue(filtered["filtered"])
+        self.assertEqual(len(filtered["samples"]), 512)
+        raw_mean = float(np.mean([row[1] for row in raw["samples"][50:-50]]))
+        filtered_mean = float(np.mean([row[1] for row in filtered["samples"][50:-50]]))
+        self.assertGreater(raw_mean, 900.0)
+        self.assertLess(abs(filtered_mean), 2.0)
+
     def test_merge_missing_segments_preserves_existing(self) -> None:
         existing = [{"id": "draft-1", "start_lsl_s": 0.0, "end_lsl_s": 360.0, "condition": "STRESS", "source": "auto"}]
         draft = [

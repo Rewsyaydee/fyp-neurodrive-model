@@ -11,8 +11,11 @@ from one central config file: `config/protocol.json`.
 1. Start `START_NEURODRIVE.bat` and choose Muse S Athena (OpenMuse).
 2. The launcher waits for the headset, starts the recording session, and opens
    the live dashboard automatically when the EEG stream connects.
-3. A **preflight signal check** runs first: wait for 5 continuous seconds
-   with all four channels clean (override only with **Start anyway**).
+3. **Muse 2 / original Muse S (option 1):** a **preflight signal check** runs
+   first: wait for 5 continuous seconds with all four channels clean (override
+   only with **Start anyway**). **Muse S Athena (option 2):** the legacy/relaxed
+   profile skips this block and starts as soon as the EEG stream connects;
+   warnings remain visible but non-blocking.
 4. On first clean live EEG samples the protocol reaches the **Pre-session
    questionnaire gate**; complete Form A or skip with a logged reason, then
    `CONNECTED_BUFFER` (10 s) starts. Every CSV row during this window is tagged
@@ -261,19 +264,27 @@ with the already-installed pygame mixer.
 ## Preflight signal check and data quality
 
 - Config lives in `config/protocol.json` under `signal_check` (`enabled`,
-  `required_good_seconds`, `max_wait_seconds`, `min_valid_fraction`).
-- While waiting, the session records the EEG stream but keeps the protocol in
-  `waiting_for_stream`; the dashboard, HUD, and stage banner show
-  `SIGNAL CHECK` and the bad channel names. It never auto-starts on timeout;
-  a researcher can use **Start anyway** to override and log
+  `required_good_seconds`, `max_wait_seconds`, `min_valid_fraction`). It applies
+  to the strict profile (Muse 2 / original Muse S). The `athena_legacy` profile
+  used by option 2 disables the blocking preflight and accepts 3-of-4-channel
+  epochs as usable for Review; override with `NEURODRIVE_SIGNAL_PROFILE=strict`
+  if the strict gate is wanted for Athena.
+- While waiting under the strict profile, the session records the EEG stream but
+  keeps the protocol in `waiting_for_stream`; the dashboard, HUD, and stage
+  banner show `SIGNAL CHECK` and the bad channel names. It never auto-starts on
+  timeout; a researcher can use **Start anyway** to override and log
   `SIGNAL_CHECK_OVERRIDE`.
 - Markers: `SIGNAL_CHECK_STARTED`, `SIGNAL_CHECK_PASSED`,
   `SIGNAL_CHECK_OVERRIDE`, `SIGNAL_CHECK_INTERRUPTED`.
 - Live quality checks now mirror the offline rules: raw rail/flat/NaN checks
   plus filtered 100 µV peak-to-peak amplitude. Feature rows write
   `artifact_flag`, `valid_channel_count`, `bad_reasons`, and
-  `channel_quality`; Review readiness uses the percentage of rows with **all
-  four channels clean** (`valid_pct ≥ 70%`).
+  `channel_quality`. Under the strict profile, Review readiness uses the
+  percentage of rows with **all four channels clean** (`valid_pct ≥ 70%`); under
+  `athena_legacy`, rows with at least **3 of 4 channels clean** count as valid
+  and the legacy `quality >= 70` fallback applies when per-channel counts are
+  missing. The saved `signal_profile` in the session JSON determines the rule
+  for new sessions; older sessions are inferred from the stream name.
 - OpenMuse raw EEG uses a 0–1450 µV unipolar encoding with ~725 µV midpoint;
   the EEG graph/filter removes this offset and raw CSV values are kept
   unmodified. Check contact before each session with

@@ -8,7 +8,7 @@ terminated. The game itself is never started or stopped by this runner.
 
 Used by:
     tools/start_stream.py   (Muse S Athena / OpenMuse)
-    tools/start_muselsl.py  (Muse 2 / legacy Muse)
+    tools/start_muselsl.py  (Muse 2 / original Muse S)
 """
 
 from __future__ import annotations
@@ -258,6 +258,7 @@ class StreamManager:
         status_path: Optional[Path] = MUSE_STATUS_PATH,
         reconnect_flag_path: Optional[Path] = MUSE_RECONNECT_FLAG,
         start_process: Optional[Callable[[List[str], str], Optional[subprocess.Popen]]] = None,
+        on_address_selected: Optional[Callable[[str, str], None]] = None,
         clock: Callable[[], float] = time.monotonic,
         log: Callable[[str], None] = print,
     ) -> None:
@@ -279,6 +280,7 @@ class StreamManager:
         self.status_path = Path(status_path) if status_path is not None else None
         self.reconnect_flag_path = Path(reconnect_flag_path) if reconnect_flag_path is not None else None
         self._start_process = start_process or _start
+        self.on_address_selected = on_address_selected
         self.clock = clock
         self.log = log
 
@@ -376,9 +378,13 @@ class StreamManager:
         try:
             index = command.index("--address")
         except ValueError:
+            insert_at = command.index("stream") + 1 if "stream" in command else len(command)
+            command[insert_at:insert_at] = ["--address", address]
             return command
         if index + 1 < len(command):
             command[index + 1] = address
+        else:
+            command.append(address)
         return command
 
     def _select_address(self, items: List[Tuple[str, str]]) -> Optional[str]:
@@ -546,14 +552,25 @@ class StreamManager:
                     self._next_action_at = now + self.scan_retry_s
                     self._write_status(now, force=True)
                     return
-                if self.address and chosen.casefold() != self.address.casefold():
+                was_configured = bool(self.address)
+                chosen_name = next(
+                    (name for name, addr in items if addr.casefold() == chosen.casefold()),
+                    "",
+                )
+                if was_configured and chosen.casefold() != self.address.casefold():
                     self.log(
                         f"{self.label}: using discovered Muse {chosen} "
                         f"(configured {self.address})."
                     )
-                elif not self.address:
-                    self.log(f"{self.label}: using discovered Muse {chosen}.")
+                elif not was_configured:
+                    label = f"{chosen_name} ({chosen})" if chosen_name else chosen
+                    self.log(f"{self.label}: using discovered Muse {label}.")
                 self.address = chosen
+                if not was_configured and self.on_address_selected is not None:
+                    try:
+                        self.on_address_selected(chosen, chosen_name)
+                    except Exception as exc:
+                        self.log(f"{self.label}: could not save discovered Muse ({exc}).")
                 self._last_wait_message = ""
                 now = self.clock()
 
@@ -618,7 +635,7 @@ def _wait_for_stream(
             return True
         now = time.monotonic()
         if now - last_note > 10.0:
-            print("Waiting for Muse EEG... (turn the headset on and check OpenMuse)")
+            print("Waiting for Muse EEG... (turn the headset on and check the launcher)")
             last_note = now
         if timeout_s > 0 and now - started > timeout_s:
             print("No EEG stream detected in time; continuing without one.")
@@ -762,7 +779,7 @@ def _print_flow() -> None:
     print("Ending at COMPLETED saves the session automatically; use Stop NeuroDrive to close.")
     print()
     print('When finished, click "Stop NeuroDrive" in the dashboard.')
-    print("That saves the session and closes the HUD, bridge and OpenMuse.")
+    print("That saves the session and closes the HUD, bridge and EEG stream.")
     print("The game keeps running; close it yourself when ready.")
     print("-" * 64)
     print()

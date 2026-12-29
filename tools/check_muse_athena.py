@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Diagnose the Muse S Athena Bluetooth + LSL connection.
+"""Diagnose the Muse Bluetooth + LSL connection and raw EEG quality.
 
-Use this before a session to confirm the headset is discoverable over Bluetooth
-and that OpenMuse is streaming the EEG channels expected by the pipeline.
+Use this before a session to confirm the headset is discoverable over Bluetooth,
+that an EEG stream with the expected channels is present, and that the raw
+signal is not dominated by mains interference or amplifier clipping. Works for
+both OpenMuse (unipolar 0-1450) and muselsl (centred +/-1000) raw formats.
 
 Usage:
     python tools/check_muse_athena.py                  # list LSL streams
@@ -25,9 +27,10 @@ from typing import Any, List, Tuple
 DEFAULT_ATHENA_ADDRESS = "00:55:DA:BB:C4:8E"
 
 CONNECTION_TIPS = [
-    "Turn the Muse S Athena on and keep it close to the computer (charged or charging).",
-    "Do NOT pair the headband in Windows Bluetooth settings; let OpenMuse connect directly.",
+    "Turn the Muse on (not charging) and keep it close to the computer.",
+    "Do NOT pair the headband in Windows Bluetooth settings; let muselsl/OpenMuse connect directly.",
     "Close the Muse phone app and any other Bluetooth/LSL apps; use only one backend (OpenMuse or muselsl).",
+    "50 Hz mains/clipping: unplug the headset and laptop chargers, run on laptop battery, and move away from power strips.",
     "In Device Manager > Bluetooth adapter > Power Management, turn off power saving.",
     "If drops continue, use a USB Bluetooth adapter or USB extension cable away from USB 3 ports.",
     "In the live dashboard, click 'Reconnect Muse' or restart START_NEURODRIVE.bat.",
@@ -173,7 +176,7 @@ def main() -> int:
     streams = pylsl.resolve_streams(wait_time=5.0) or []
     if not streams:
         print("No LSL streams found.")
-        print("Check that OpenMuse is running and the Muse S Athena is on.")
+        print("Check that the streaming backend (muselsl or OpenMuse) is running and the Muse is on.")
         print("Example: OpenMuse stream --address <ATHENA-MAC> --sensors EEG")
         if args.scan:
             print_tips()
@@ -227,6 +230,7 @@ def main() -> int:
 
     sample_count = None
     channel_report: List[Tuple[str, Dict[str, Any]]] = []
+    signal_diagnostics: Optional[Dict[str, Any]] = None
     if test_seconds > 0 and eeg_candidates:
         best_index = eeg_candidates[0]["index"] - 1
         inlet = pylsl.StreamInlet(streams[best_index], max_buflen=8, recover=True)
@@ -253,7 +257,7 @@ def main() -> int:
         best = eeg_candidates[0]
         labels = [str(label).upper().replace("EEG_", "").strip() for label in best["labels"]]
         if samples and labels:
-            print("\nPer-channel signal check (raw 0-1450 uV unipolar encoding):")
+            print("\nPer-channel amplitude check:")
             for target in ("AF7", "AF8", "TP9", "TP10"):
                 try:
                     index = labels.index(target)
@@ -292,6 +296,43 @@ def main() -> int:
                     "and wait for all 4 channels to show OK before recording."
                 )
 
+        # Encoding-aware mains/clipping diagnosis (classic Muse S vs OpenMuse).
+        if samples and all(label in labels for label in ("AF7", "AF8", "TP9", "TP10")):
+            try:
+                import numpy as np
+                from neurodrive.signal_health import analyze_signal_diagnostics
+
+                matrix = np.asarray(
+                    [
+                        [row[labels.index(label)] for row in samples]
+                        for label in ("AF7", "AF8", "TP9", "TP10")
+                    ],
+                    dtype=float,
+                )
+                signal_diagnostics = analyze_signal_diagnostics(
+                    matrix, float(best["nominal_srate"] or 256.0)
+                )
+                print("\nMains / clipping diagnostic:")
+                encoding = signal_diagnostics.get("encoding")
+                print(f"  Raw encoding: {encoding}")
+                clip_pcts = signal_diagnostics.get("clip_fractions") or {}
+                print(
+                    "  Rail/clipping: "
+                    + ", ".join(f"{name}={float(value) * 100.0:.1f}%" for name, value in clip_pcts.items())
+                )
+                line_hz = signal_diagnostics.get("line_noise_hz")
+                ratio = float(signal_diagnostics.get("line_noise_ratio") or 0.0)
+                if line_hz:
+                    print(f"  Strongest line noise: {line_hz:g} Hz (ratio {ratio:.1f}x in-band baseline)")
+                else:
+                    print(f"  Line noise: none dominant (best ratio {ratio:.1f}x)")
+                print(f"  Assessment: {signal_diagnostics.get('issue', 'ok')}")
+                hint = str(signal_diagnostics.get("hint") or "")
+                if hint:
+                    print(f"  Action: {hint}")
+            except Exception as exc:
+                print(f"  Could not compute mains/clipping diagnostics: {exc}")
+
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(report, indent=2), encoding="utf-8")
@@ -300,11 +341,19 @@ def main() -> int:
     print("\nDone.")
     if args.doctor:
         channel_bad = any(metrics["bad"] for _name, metrics in channel_report)
-        healthy = bool(eeg_candidates) and (sample_count is None or sample_count > 0) and not channel_bad
+        signal_bad = bool(signal_diagnostics and signal_diagnostics.get("issue") != "ok")
+        healthy = (
+            bool(eeg_candidates)
+            and (sample_count is None or sample_count > 0)
+            and not channel_bad
+            and not signal_bad
+        )
         if not healthy:
             print("\nDoctor result: NOT READY")
             if channel_bad:
                 print("One or more EEG channels failed the contact check (see per-channel output above).")
+            if signal_bad:
+                print(str(signal_diagnostics.get("hint") or "Mains interference or clipping was detected."))
             print_tips()
             return 2 if not eeg_candidates else 3
         print("\nDoctor result: READY (Muse headset and EEG stream look good).")
